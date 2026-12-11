@@ -53,6 +53,12 @@ Simulação com ruído, viés e vibração de celular real, 60 leituras/s, celul
 Nenhum desses números foi medido com celular de verdade.
 No `jogo/sensor.html`, o botão "Só testar o sensor" mostra a altura e o percurso sem precisar da tela.
 
+Ajustes:
+- **Sensibilidade** (no celular-sensor, de 1 a 5, padrão 4). Define o menor movimento que conta como repetição (de 6 cm até 1 cm) e quanta tremida ainda vale como "parado".
+  Use 4 com o celular preso na pilha. Use 1–2 com o celular na mão, apoiando na mesa entre as repetições.
+- **Percurso medido** (no celular do personal): depois de uma repetição de teste do aluno, o botão "Usar no percurso" ajusta o trilho ao movimento real dele.
+- **Tolerância do trilho** (no celular do personal): Fácil, Normal ou Difícil.
+
 ## 1. Material
 - ESP32 DevKit (qualquer um com Bluetooth LE; o ESP32-C3 e o S3 também servem, mas confira os pinos I2C)
 - Módulo MPU-6050 (GY-521)

@@ -14,7 +14,7 @@ main{max-width:480px;margin:0 auto;padding:22px 16px 40px}
 h1{font:700 30px/1.08 "Space Grotesk",system-ui,sans-serif;margin:6px 0 14px}
 .brand{font:700 16px "Space Grotesk",sans-serif;color:var(--sub)}
 .card{background:var(--card);border-radius:18px;padding:18px;margin-bottom:14px}
-input{font:700 40px "Space Grotesk",sans-serif;letter-spacing:.4em;text-align:center;width:100%;height:76px;border:0;border-radius:14px;background:#dff1f7;color:#06222e}
+input:not([type=range]){font:700 40px "Space Grotesk",sans-serif;letter-spacing:.4em;text-align:center;width:100%;height:76px;border:0;border-radius:14px;background:#dff1f7;color:#06222e}
 button{font:600 18px Inter,system-ui,sans-serif;width:100%;min-height:56px;border-radius:999px;border:0;background:var(--hot);color:#fff;cursor:pointer;margin-top:12px}
 button.ghost{background:transparent;border:1px solid #2a5b6c;color:var(--ink);font-size:16px;min-height:48px}
 input:focus-visible,button:focus-visible{outline:3px solid #ffc83d;outline-offset:2px}
@@ -32,6 +32,10 @@ canvas{display:block;width:100%;height:150px;background:#06222e;border-radius:12
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:6px}
 td,th{padding:5px 4px;text-align:right;border-bottom:1px solid #1d4a5a}th{color:var(--sub);font-weight:600;font-size:13px}
 td:first-child,th:first-child{text-align:left}
+.sens{margin-top:16px;padding-top:14px;border-top:1px solid #1d4a5a}
+.sens label{display:flex;justify-content:space-between;font-size:16px}
+.sens input[type=range]{width:100%;height:36px;accent-color:var(--hot);background:none;letter-spacing:0;font-size:16px}
+.ticks{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);margin-top:-4px}
 </style>
 </head>
 <body>
@@ -65,6 +69,12 @@ td:first-child,th:first-child{text-align:left}
       <div class="muted">altura da carga agora <span id="mv"></span></div>
       <canvas id="cv" aria-label="Gráfico da altura nos últimos 10 segundos"></canvas>
       <div class="row"><button class="ghost" id="btnZero">Zerar altura</button><button class="ghost" id="btnCal">Calibrar de novo</button></div>
+      <div class="sens">
+        <label for="sens"><b>Sensibilidade</b> <span id="sensVal"></span></label>
+        <input type="range" id="sens" min="1" max="5" step="1" value="4">
+        <div class="ticks"><span>menos</span><span>mais</span></div>
+        <div class="muted" id="sensHelp"></div>
+      </div>
       <div class="muted" style="margin-top:10px" id="rate">–</div>
     </div>
     <div class="card">
@@ -99,7 +109,7 @@ function onMotion(e) {
   const t = e.timeStamp || performance.now();
   tracker.push(t, a.x, a.y, a.z, l && l.x != null ? [l.x, l.y, l.z] : null);
   count++;
-  const mm = Math.round(tracker.p * 1000);
+  const mm = Math.round(tracker.y * 1000);
   out.push(Math.round(t), mm);
   hist.push([t, mm]);
   while (hist.length && hist[0][0] < t - 10000) hist.shift();
@@ -137,7 +147,7 @@ setInterval(() => {
 function draw() {
   if (!running) return;
   requestAnimationFrame(draw);
-  $('hNow').innerHTML = Math.round(tracker.p * 1000) + '<small>mm</small>';
+  $('hNow').innerHTML = Math.round(tracker.y * 1000) + '<small>mm</small>';
   $('mv').textContent = !tracker.ready ? '' : tracker.still ? '· parada' : '· em movimento';
   if (tracker.n) $('calTxt').textContent = tracker.ready ? tracker.calMsg + ' · limite de parada ' + (tracker.qThr).toFixed(2) + ' m/s²' : tracker.calMsg;
   const cv = $('cv'), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
@@ -184,6 +194,23 @@ $('btnGo').onclick = () => start(true);
 $('btnTest').onclick = () => start(false);
 $('btnZero').onclick = () => tracker.zero();
 $('btnCal').onclick = () => { tracker.reset(); hist.length = 0; };
+
+// Sensibilidade (fica guardada neste celular)
+const SENS = {
+  1: ['1 · baixa', 'Só conta movimentos acima de 6 cm. Aceita mais tremida como "parado": use com o celular na mão (apoiando na mesa embaixo) ou numa máquina que vibra muito.'],
+  2: ['2', 'Conta a partir de 4–5 cm. Tolerante a tremida.'],
+  3: ['3', 'Conta a partir de 3 cm.'],
+  4: ['4 · recomendada', 'Conta a partir de 2 cm. Melhor resultado com o celular preso firme na pilha.'],
+  5: ['5 · alta', 'Conta a partir de 1 cm. Só com o celular muito bem preso; com tremida pode perder repetições lentas.'],
+};
+function setSens(v) {
+  v = Math.max(1, Math.min(5, +v || 4));
+  tracker.setSens(v); $('sens').value = v;
+  $('sensVal').textContent = SENS[v][0]; $('sensHelp').textContent = SENS[v][1];
+  try { localStorage.setItem('rs-sensor-sens', v); } catch (e) {}
+}
+setSens((() => { try { return localStorage.getItem('rs-sensor-sens'); } catch (e) { return 4; } })() || 4);
+$('sens').addEventListener('input', (e) => setSens(e.target.value));
 
 function connect() {
   clearTimeout(retry);

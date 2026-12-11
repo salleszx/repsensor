@@ -27,7 +27,18 @@
       this.minAmp = o.minAmp || 0.03;          // m: menor movimento que conta como repetição
       this.onRep = o.onRep || null;
       this.useFusion = o.useFusion !== false;
+      this.setSens(o.sens || 4);
       this.reset();
+    }
+    // Sensibilidade 1..5 (padrão 4): 1 = só movimentos grandes, mais tolerante a tremida; 5 = conta a partir de ~1 cm
+    setSens(s) {
+      s = Math.max(1, Math.min(5, Math.round(s)));
+      this.sens = s;
+      const i = s - 1;
+      this.kSd = [2.2, 1.9, 1.7, 1.55, 1.35][i];       // tremida aceita como "parado" (x ruído do sensor)
+      this.kMean = [5, 4.5, 4, 3.5, 3][i];            // aceleração média aceita como "parado"
+      this.vStill = [0.08, 0.07, 0.06, 0.05, 0.04][i]; // m/s: velocidade que pode ser zerada na parada
+      this.minAmp = [0.06, 0.045, 0.03, 0.02, 0.012][i];
     }
     reset() {
       this.ready = false; this.cal = []; this.calT0 = null; this.calMsg = 'Deixe o celular parado…';
@@ -35,8 +46,9 @@
       this.p = 0; this.v = 0; this.a = 0; this.aPrev = 0; this.lastT = null;
       this.win = []; this.still = true; this.stillFor = 0; this.quietFor = 0;
       this.seg = null; this.rep = null; this.reps = []; this.landedUntil = 0; this.n = 0;
+      this.off = 0; this.y = 0; this.sigma0 = 0.02;
     }
-    zero() { this.p = 0; this.v = 0; }
+    zero() { this.p = 0; this.v = 0; this.off = 0; this.y = 0; }
 
     // ---------- calibração ----------
     _calibrate(t, A) {
@@ -54,7 +66,7 @@
       const sd = Math.sqrt(s);
       const waited = t - this.calT0;
       if (sd < 0.08 || waited > 5000) {
-        this.up = u; this.g = mean; this.sigma = Math.max(0.005, Math.min(0.08, sd));
+        this.up = u; this.g = mean; this.sigma = this.sigma0 = Math.max(0.005, Math.min(0.08, sd));
         // parado = aceleração abaixo deste limite (acima do ruído medido do sensor)
         this.qThr = Math.max(0.06, Math.min(0.25, 5 * this.sigma));
         this.ready = true; this.lastT = t; this.aPrev = 0;
@@ -87,7 +99,7 @@
         this.landedUntil = t + 150;
       }
       if (t < this.landedUntil) {
-        this.v = 0; this.aPrev = 0; this.win = []; this.p *= Math.exp(-dt / 0.04);
+        this.v = 0; this.aPrev = 0; this.win = []; this.p *= Math.exp(-dt / 0.04); this.off *= Math.exp(-dt / 0.25); this.y = this.p - this.off;
         this.still = true; this._repTrack(t); return this.p;
       }
 
@@ -100,24 +112,31 @@
       for (const q of this.win) sd += (q.a - mean) ** 2 / nW;
       sd = Math.sqrt(sd);
       const quiet = nW >= 5 && t - this.win[0].t > 180 &&
-        Math.abs(mean) < Math.max(0.025, 4 * this.sigma / Math.sqrt(nW)) && sd < 1.8 * this.sigma + 0.01 && mx < this.qThr * 1.5;
+        Math.abs(mean) < Math.max(0.025, this.kMean * this.sigma / Math.sqrt(nW)) &&
+        sd < this.kSd * this.sigma + 0.01 && mx < this.qThr * this.kSd * 0.85;
       this.quiet = quiet;
       this.quietFor = quiet ? this.quietFor + dt : 0;
 
       const vPrev = this.v;
       this.v += (a + this.aPrev) / 2 * dt; this.aPrev = a;
-      this.still = quiet && (Math.abs(this.v) < 0.06 || this.quietFor > 2.5);
+      this.still = quiet && (Math.abs(this.v) < this.vStill || this.quietFor > 2.5);
 
       if (!this.still) {
         if (!this.seg) this.seg = { t0: t - dt * 1000, p0: this.p, s: [] };
         this.seg.s.push([dt, a, t]);
+        // sem aceleração mas com velocidade: num celular é quase sempre deriva -> perde aos poucos
+        if (quiet) this.v *= Math.exp(-dt / 1.5);
         this.p += (this.v + vPrev) / 2 * dt;
+        // a carga não desce abaixo do ponto onde descansa
         this.stillFor = 0;
       } else {
         if (this.seg) this._finish(t, 'still');
         this.v = 0; this.stillFor += dt;
         if (this.stillFor > 0.3) {                      // parado: reaprende gravidade e direção
           this.g += (dot(A, up) - this.g) * Math.min(1, dt / 1.0);
+          // ruído atual do sensor (muda se o celular está na mão ou com a máquina vibrando)
+          this.sigma += (Math.max(0.005, Math.min(0.12, sd)) - this.sigma) * Math.min(1, dt / 4);
+          this.sigma = Math.max(this.sigma, 0.7 * this.sigma0);
           if (!this.fusion) {
             const u = A.map((x) => x / norm(A));
             const k = Math.min(1, dt / 1.0);
@@ -134,6 +153,9 @@
       // fora do possível (deriva disparou): para de integrar e deixa voltar
       if (this.p > 1.2) { this.v = 0; this.aPrev = 0; this.seg = null; this.rep = null; }
       this.p = Math.max(-0.3, Math.min(1.2, this.p));
+      // altura para mostrar: as correções entram aos poucos (sem pulo do bonequinho)
+      this.off *= Math.exp(-dt / 0.25);
+      this.y = this.p - this.off;
       this._repTrack(t);
       return this.p;
     }
@@ -176,7 +198,11 @@
       // correção grande demais = não era parada de verdade (movimento lento e constante): não mexe no passado
       if (Math.abs(c0) > 0.04 && kind !== 'land') { c0 = 0; c1 = 0; }
       const fin = run(c0, c1, true);
+      const pOld = this.p;
       this.p = Math.max(-0.3, Math.min(1.5, sg.p0 + fin.p));
+      this.off += this.p - pOld;
+      // o erro que sobrou no trecho é viés do sensor: usa parte dele nas próximas leituras
+      if (kind === 'still' && fin.T > 0.6 && Math.abs(c0) < 0.04) this.g += 0.3 * (c0 + c1 * fin.T / 2);
       this.v = 0;
       if (this.rep) for (const q of fin.tr) this.rep.tr.push(q);
       this.lastCorrection = { kind, T: fin.T, c0, c1, dp: fin.p - base.p };

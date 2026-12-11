@@ -126,7 +126,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 <script>
 {
 const $ = (id) => document.getElementById(id);
-const TOL = 0.22;           // meia largura do trilho (fração da amplitude)
+const tol = () => (cfg && cfg.tol) || 0.22;   // meia largura do trilho (fração do percurso), definida pelo personal
 const LAG = 0.15;           // s: atraso típico do sensor, descontado na nota
 const RESULT_SECONDS = 60;
 
@@ -147,7 +147,7 @@ const tracker = new VertTracker({ onRep: (r) => { lastAmpMM = Math.round(r.amp *
 let armed = true;
 function feed(t, ax, ay, az) {           // leitura bruta no formato do MPU-6050 (±4 g)
   tracker.push(t, ax * LSB, ay * LSB, az * LSB, null);
-  setHeight(tracker.p);
+  setHeight(tracker.y);
 }
 function setHeight(m) {
   heightM = m;
@@ -253,18 +253,18 @@ function sanitize(c) {
     aluno: String((c && c.aluno) || '').slice(0, 24),
     series: Math.round(n(c && c.series, 1, 6, D.series)), reps: Math.round(n(c && c.reps, 1, 20, D.reps)),
     rest: Math.round(n(c && c.rest, 5, 300, D.rest)), up: n(c && c.up, 0.6, 5, D.up), down: n(c && c.down, 0.8, 6, D.down),
-    amp: n(c && c.amp, 8, 80, D.amp),
+    amp: n(c && c.amp, 5, 80, D.amp), tol: n(c && c.tol, 0.1, 0.4, 0.22),
   };
 }
 
-let sensorInfo = { ready: true };
+let sensorInfo = { ready: true }, sensorRepN = null;
 function onSensorData(m) {
   if (!m || !Array.isArray(m.d)) return;
   const d = m.d;
   if (m.type === 'h') {                      // celular-sensor: altura em mm já calculada nele
     for (let i = 0; i + 1 < d.length; i += 2) setHeight(+d[i + 1] / 1000);
     sensorInfo = { ready: !!m.ready };
-    if (m.last && m.last.amp) lastAmpMM = m.last.amp;
+    if (m.n !== sensorRepN) { if (sensorRepN !== null && m.last && m.last.amp) lastAmpMM = m.last.amp; sensorRepN = m.n; }
   } else if (m.type === 's') {               // leitura bruta (ESP32)
     for (let i = 0; i + 3 < d.length; i += 4) feed(+d[i], +d[i + 1], +d[i + 2], +d[i + 3]);
     sensorInfo = { ready: tracker.ready };
@@ -287,11 +287,11 @@ function sendState(extra) {
       type: 'state', state, sensor: !!(sensorConn && sensorConn.open) || demo,
       cfg, set: setIdx + 1, rep: cur ? cur.rep : 0,
       live: cur && cur.total ? cur.inside / cur.total : null,
-      stars: scores.map((s) => s.stars), restLeft: state === 'rest' ? Math.max(0, restUntil - now()) : null,
+      stars: scores.map((s) => s.stars), lastAmp: lastAmpMM, restLeft: state === 'rest' ? Math.max(0, restUntil - now()) : null,
     }, extra || {}));
   } catch (e) {}
 }
-setInterval(() => { if (state !== 'pin') sendState(); }, 700);
+setInterval(() => sendState(), 700);   // no PIN também: o personal vê o percurso medido no teste
 
 // ---------- Sessão ----------
 function startSession(c, isDemo) {
@@ -335,7 +335,7 @@ function finish(early) {
 }
 function reset() {
   stopDemoSensor();
-  state = 'pin'; cfg = null; scores = []; cur = null;
+  state = 'pin'; cfg = null; lastAmpMM = null; scores = []; cur = null;
   if (personalConn && personalConn.open) personalConn.close();
   personalConn = null;
   show('pinView');
@@ -404,7 +404,7 @@ function drawGame(t) {
   const t0 = t - (cx / pps), t1 = t + (w - cx) / pps;
   const T = RS.guideCycle(cfg).T, tEnd = tGuide0 + cfg.reps * T;
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.lineWidth = TOL * 2 * (bot - top);
+  ctx.lineWidth = tol() * 2 * (bot - top);
   ctx.strokeStyle = 'rgba(223,241,247,.16)';
   ctx.beginPath();
   for (let tt = Math.max(t0, tGuide0 - 1); tt <= Math.min(t1, tEnd + 0.5); tt += 0.05) {
@@ -419,7 +419,7 @@ function drawGame(t) {
   const c = RS.guideCycle(cfg);
   for (let r = 0; r < cfg.reps; r++) {
     const tt = tGuide0 + r * T + c.bottom + c.up + c.top / 2;
-    if (tt > t0 && tt < t1) ctx.fillText(String(r + 1), X(tt), Y(1) - TOL * (bot - top) - 10);
+    if (tt > t0 && tt < t1) ctx.fillText(String(r + 1), X(tt), Y(1) - tol() * (bot - top) - 10);
   }
   ctx.textAlign = 'left';
 
@@ -484,7 +484,7 @@ function loop() {
     if (tRel >= 0 && t - lastScore > 1 / 30) {
       lastScore = t;
       const g = RS.guideAt(tRel - LAG, cfg).g;
-      const inside = Math.abs(yDisp - g) <= TOL;
+      const inside = Math.abs(yDisp - g) <= tol();
       cur.total++; if (inside) cur.inside++;
       trail.push({ t, y: yDisp, inside });
       while (trail.length && t - trail[0].t > 12) trail.shift();

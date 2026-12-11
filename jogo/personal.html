@@ -30,6 +30,8 @@ button:disabled{opacity:.5}
 .small{font-size:13px;color:var(--sub);margin-top:4px}
 .presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
 .presets button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.measure{margin-top:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14px;color:var(--sub)}
+.measure b{color:var(--ink);font-size:18px}.measure button{width:auto;min-height:44px;padding:0 16px;margin:0}
 .pill{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
 .pill i{width:10px;height:10px;border-radius:50%;background:var(--bad)}.pill.ok i{background:var(--ok)}
 .big{font:700 44px/1 "Space Grotesk",sans-serif}
@@ -57,6 +59,10 @@ button:disabled{opacity:.5}
     <h1>Treino do aluno</h1>
     <div class="card">
       <div class="pill" id="sensorPill"><i></i><span id="sensorTxt">Sensor…</span></div>
+      <div class="measure" id="measure">
+        <div>Peça ao aluno uma repetição de teste. <span id="mTxt">Nenhuma medida ainda.</span></div>
+        <button class="ghost" id="btnUseAmp" hidden>Usar no percurso</button>
+      </div>
     </div>
     <div class="card">
       <label for="aluno">Nome do aluno</label>
@@ -65,6 +71,8 @@ button:disabled{opacity:.5}
     <div class="card">
       <div class="presets" id="presets"></div>
       <div class="grid" id="steppers"></div>
+      <label style="margin-top:16px">Tolerância do trilho</label>
+      <div class="presets" id="tols"></div>
     </div>
     <button class="hot" id="btnGo">Liberar para o aluno</button>
     <div class="msg" id="cfgMsg"></div>
@@ -108,18 +116,33 @@ const FIELDS = [
   { k: 'up', l: 'Subida', min: 0.6, max: 4, step: 0.1, f: (v) => v.toFixed(1).replace('.', ',') + ' s' },
   { k: 'down', l: 'Descida', min: 0.8, max: 5, step: 0.1, f: (v) => v.toFixed(1).replace('.', ',') + ' s' },
   { k: 'rest', l: 'Descanso', min: 10, max: 180, step: 5, f: (v) => v + ' s' },
-  { k: 'amp', l: 'Percurso da carga', min: 10, max: 60, step: 5, f: (v) => v + ' cm' },
+  { k: 'amp', l: 'Percurso da carga', min: 5, max: 60, step: 1, f: (v) => v + ' cm' },
 ];
 const PRESETS = [
   { n: 'Iniciante', c: { up: 2, down: 3, reps: 8, rest: 60 } },
   { n: 'Padrão', c: { up: 1.5, down: 2.5, reps: 10, rest: 45 } },
   { n: 'Avançado', c: { up: 1, down: 2, reps: 12, rest: 30 } },
 ];
-let cfg = Object.assign({}, RS.DEFAULT_CFG);
+const TOLS = [{ n: 'Fácil', v: 0.3 }, { n: 'Normal', v: 0.22 }, { n: 'Difícil', v: 0.15 }];
+let cfg = Object.assign({ tol: 0.22 }, RS.DEFAULT_CFG);
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('rs-personal-cfg') || '{}')); } catch (e) {}
 $('steppers').innerHTML = FIELDS.map((f) => `<div><label>${f.l}</label><div class="step"><button data-k="${f.k}" data-d="-1" aria-label="Menos ${f.l}">−</button><output id="o-${f.k}"></output><button data-k="${f.k}" data-d="1" aria-label="Mais ${f.l}">+</button></div></div>`).join('');
 $('presets').innerHTML = PRESETS.map((p, i) => `<button data-p="${i}" aria-pressed="false">${p.n}</button>`).join('');
-function render() { for (const f of FIELDS) $('o-' + f.k).textContent = f.f(cfg[f.k]); }
+$('tols').innerHTML = TOLS.map((t, i) => `<button data-t="${i}" aria-pressed="false">${t.n}</button>`).join('');
+$('tols').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  cfg.tol = TOLS[+b.dataset.t].v; render();
+});
+function render() {
+  for (const f of FIELDS) $('o-' + f.k).textContent = f.f(cfg[f.k]);
+  for (const b of document.querySelectorAll('#tols button')) b.setAttribute('aria-pressed', String(Math.abs(TOLS[+b.dataset.t].v - (cfg.tol || 0.22)) < 0.001));
+}
+let measuredCm = null;
+$('btnUseAmp').onclick = () => {
+  if (!measuredCm) return;
+  cfg.amp = Math.max(5, Math.min(60, measuredCm)); render();
+  msg('cfgMsg', 'Percurso ajustado para ' + cfg.amp + ' cm.');
+};
 $('steppers').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const f = FIELDS.find((q) => q.k === b.dataset.k);
@@ -172,6 +195,11 @@ function onData(m) {
   if (!m || typeof m !== 'object') return;
   if (m.type === 'state') {
     setPill($('sensorPill'), !!m.sensor);
+    if (m.lastAmp) {
+      measuredCm = Math.round(m.lastAmp / 10);
+      $('mTxt').innerHTML = 'Última medida: <b>' + m.lastAmp + ' mm</b>';
+      $('btnUseAmp').hidden = false;
+    }
     if (m.state === 'play' || m.state === 'rest') {
       view('vLive');
       const c = m.cfg || cfg;
