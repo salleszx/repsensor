@@ -135,3 +135,12 @@ contagem de repetições e séries 100% certa; erro médio de ~0,2 s na subida e
 - `caixa-3d/caixa_repsensor.scad`: caixa paramétrica no OpenSCAD (grátis). Mude `parte` para `caixa`, `tampa` ou `tudo`.
 - `caixa-3d/caixa.stl` e `caixa-3d/tampa.stl`: prontos para fatiar (Cura, PrusaSlicer, Bambu Studio). PETG ou PLA, 0,2 mm, 20%, sem suporte.
   Ferragens: 4 parafusos M3 x 8, 2 ímãs de neodímio 20 x 3 mm (colar com cola epóxi), 2 parafusos M2,5 para o MPU-6050.
+
+## Vídeo de apresentação
+
+O arquivo `video/repsensor-apresentacao.mp4` tem 74 s, em 1280×720.
+Mostra o sensor sendo instalado, os componentes um por um, a máquina em uso e o jogo.
+
+A animação é a página `video/index.html` (three.js), que também roda direto no navegador.
+O MP4 foi gravado quadro a quadro a partir dela. A trilha de fundo foi sintetizada.
+
