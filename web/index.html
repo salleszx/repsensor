@@ -97,7 +97,7 @@
   <section class="card">
     <h2>Movimento em tempo real (últimos 10 s)</h2>
     <div class="chart-wrap"><canvas id="live" aria-label="Gráfico do deslocamento estimado nos últimos 10 segundos"></canvas></div>
-    <div class="muted">Linha = deslocamento estimado da carga (sobe na subida, desce na descida). Os números marcam cada repetição contada.</div>
+    <div class="muted">Linha = altura estimada da carga, em cm (azul subindo, laranja descendo). Os números marcam cada repetição contada. Os últimos ~0,4 s ainda podem se ajustar.</div>
   </section>
 
   <section class="card">
@@ -118,8 +118,8 @@
   <section class="card">
     <h2>Ajustes</h2>
     <div class="settings">
-      <label>Sensibilidade (amplitude mínima): <b id="lblAmp"></b>
-        <input type="range" id="inAmp" min="0.005" max="0.10" step="0.005" value="0.02">
+      <label>Movimento mínimo para contar: <b id="lblAmp"></b>
+        <input type="range" id="inAmp" min="0.01" max="0.15" step="0.01" value="0.03">
         <span class="muted">Mais à esquerda conta movimentos menores; mais à direita ignora tremidas.</span></label>
       <label>Fim da série após: <b id="lblRest"></b>
         <input type="range" id="inRest" min="4" max="30" step="1" value="8">
@@ -142,8 +142,6 @@ const WINDOW_MS = 10000;
 
 const $ = (id) => document.getElementById(id);
 let proc = new RepProcessor();
-let samples = [];        // {t, p}
-let markers = [];        // {t, p, n}
 let lastT = 0;           // tempo do sensor (ms) da última amostra
 let device = null, simTimer = null, wakeLock = null;
 let lastSetShown = null; // série mostrada nas barras
@@ -170,12 +168,8 @@ function wireProcessor() {
 wireProcessor();
 
 function handleSample(t, ax, ay, az) {
-  const s = proc.push(t, ax, ay, az);
+  proc.push(t, ax, ay, az);
   lastT = t;
-  samples.push({ t, p: s.p });
-  if (s.rep) markers.push({ t: s.peak.t, p: s.peak.p, n: s.rep.n });
-  while (samples.length && t - samples[0].t > WINDOW_MS + 1000) samples.shift();
-  while (markers.length && t - markers[0].t > WINDOW_MS + 1000) markers.shift();
 }
 
 // ---------- Voz ----------
@@ -307,7 +301,7 @@ function stopSim() {
 function resetAll() {
   const opts = proc.opts;
   proc = new RepProcessor(opts); wireProcessor();
-  samples = []; markers = []; lastSetShown = null;
+  lastSetShown = null;
   renderTables();
 }
 
@@ -365,46 +359,54 @@ function setupCanvas(c) {
 function drawLive() {
   const { ctx, w, h } = setupCanvas($('live'));
   ctx.clearRect(0, 0, w, h);
-  const padL = 8, padR = 8, padT = 22, padB = 18;
-  const tEnd = lastT, tStart = tEnd - WINDOW_MS;
-  let lo = -0.1, hi = 0.1;
-  for (const s of samples) if (s.t >= tStart) { lo = Math.min(lo, s.p); hi = Math.max(hi, s.p); }
-  const m = (hi - lo) * 0.1; lo -= m; hi += m;
+  const padL = 44, padR = 8, padT = 22, padB = 18;
+  const tr = proc.trace;
+  const tEnd = tr ? tr.t[tr.t.length - 1] : lastT, tStart = tEnd - WINDOW_MS;
+  let lo = -0.05, hi = 0.05;
+  if (tr) for (let i = 0; i < tr.t.length; i++) if (tr.t[i] >= tStart) { lo = Math.min(lo, tr.z[i]); hi = Math.max(hi, tr.z[i]); }
+  const m = (hi - lo) * 0.08; lo -= m; hi += m;
   const X = (t) => padL + (t - tStart) / WINDOW_MS * (w - padL - padR);
   const Y = (p) => padT + (hi - p) / (hi - lo) * (h - padT - padB);
 
-  // grade de segundos
+  // grade: segundos na horizontal, centímetros (estimados) na vertical
   ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1; ctx.fillStyle = css('--text-secondary');
   ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center';
   for (let k = 0; k <= 10; k += 2) {
     const x = X(tEnd - k * 1000);
     ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
-    ctx.fillText(k === 0 ? 'agora' : '−' + k + ' s', Math.min(Math.max(x, 16), w - 18), h - 4);
+    ctx.fillText(k === 0 ? 'agora' : '−' + k + ' s', Math.min(Math.max(x, padL + 10), w - 18), h - 4);
   }
-  ctx.strokeStyle = css('--axis');
-  ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(w - padR, Y(0)); ctx.stroke();
+  const spanCm = (hi - lo) * 100, step = spanCm > 60 ? 20 : spanCm > 25 ? 10 : 5;
+  ctx.textAlign = 'right';
+  for (let c = Math.ceil(lo * 100 / step) * step; c <= hi * 100; c += step) {
+    const y = Y(c / 100);
+    ctx.strokeStyle = c === 0 ? css('--axis') : css('--grid');
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillText((c > 0 ? '+' : '') + c + ' cm', padL - 6, y + 4);
+  }
+  ctx.textAlign = 'center';
 
-  if (!samples.length) {
+  if (!tr) {
     ctx.fillStyle = css('--text-secondary'); ctx.font = '14px system-ui, sans-serif';
-    ctx.fillText('Toque em “Usar este celular” ou “Simulação”', w / 2, h / 2);
+    ctx.fillText('Toque em “Usar este celular” ou “Simulação”', (w + padL) / 2, h / 2);
     return;
   }
   // linha colorida por fase: subida (azul) / descida (laranja)
   ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  for (let i = 1; i < samples.length; i++) {
-    const a = samples[i - 1], b = samples[i];
-    if (b.t < tStart) continue;
-    ctx.strokeStyle = b.p >= a.p ? css('--series-up') : css('--series-down');
-    ctx.beginPath(); ctx.moveTo(X(a.t), Y(a.p)); ctx.lineTo(X(b.t), Y(b.p)); ctx.stroke();
+  for (let i = 1; i < tr.t.length; i++) {
+    if (tr.t[i] < tStart) continue;
+    ctx.strokeStyle = tr.z[i] >= tr.z[i - 1] ? css('--series-up') : css('--series-down');
+    ctx.beginPath(); ctx.moveTo(X(tr.t[i - 1]), Y(tr.z[i - 1])); ctx.lineTo(X(tr.t[i]), Y(tr.z[i])); ctx.stroke();
   }
-  // marcadores de repetição
+  // marcadores: cada repetição contada, no seu pico
   ctx.font = '600 12px system-ui, sans-serif';
-  for (const mk of markers) {
-    if (mk.t < tStart) continue;
-    const x = X(mk.t), y = Y(mk.p);
+  for (const rep of proc.reps) {
+    if (rep.peakT < tStart || rep.peakT > tEnd) continue;
+    const i = Math.min(tr.t.length - 1, Math.max(0, Math.round((rep.peakT - tr.t[0]) / (tr.t[1] - tr.t[0]))));
+    const x = X(rep.peakT), y = Y(tr.z[i]);
     ctx.fillStyle = css('--surface-1'); ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
     ctx.fillStyle = css('--text-primary'); ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
-    ctx.fillText(String(mk.n), x, y - 9);
+    ctx.fillText(String(rep.n), x, y - 9);
   }
 }
 
@@ -469,12 +471,12 @@ function frame() { drawLive(); drawBars(); renderTiles(); requestAnimationFrame(
 requestAnimationFrame(frame);
 
 // ---------- Ajustes ----------
-const SETTINGS_KEY = 'repsensor-settings';
+const SETTINGS_KEY = 'repsensor-settings-v2';
 function applySettings() {
   proc.opts.minAmp = +$('inAmp').value;
   proc.opts.restTimeout = +$('inRest').value;
   proc.opts.invert = $('inInvert').checked;
-  $('lblAmp').textContent = fmt(+$('inAmp').value, 3);
+  $('lblAmp').textContent = Math.round(+$('inAmp').value * 100) + ' cm';
   $('lblRest').textContent = $('inRest').value + ' s';
   localStorage.setItem(SETTINGS_KEY, JSON.stringify({ a: $('inAmp').value, r: $('inRest').value, i: $('inInvert').checked }));
 }
@@ -486,7 +488,7 @@ applySettings();
 function exportCsv() {
   const rows = [['serie', 'rep', 'subida_s', 'descida_s', 'inicio_s', 'descanso_antes_s']];
   for (const s of proc.sets) for (const r of s.reps)
-    rows.push([s.n, r.n, r.up.toFixed(2), r.down == null ? '' : r.down.toFixed(2), (r.start / 1000).toFixed(2), r.n === 1 && s.restBefore != null ? s.restBefore.toFixed(1) : '']);
+    rows.push([s.n, r.n, r.up == null ? '' : r.up.toFixed(2), r.down == null ? '' : r.down.toFixed(2), (r.start / 1000).toFixed(2), r.n === 1 && s.restBefore != null ? s.restBefore.toFixed(1) : '']);
   const blob = new Blob([rows.map((r) => r.join(';')).join('\n')], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

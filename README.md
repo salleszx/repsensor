@@ -61,20 +61,23 @@ Sem a placa, o botão **Simulação** gera 3 séries de exemplo para você ver t
 - Mantenha o sensor firme: folga gera tremida no gráfico.
 - Valide: faça 3 séries contando em voz alta e compare com a tela. Exporte o CSV para guardar os dados.
 
-## Como funciona a contagem
-1. O filtro lento do acelerômetro acha a direção da gravidade, então o sensor pode ficar torto.
-2. A aceleração nessa direção, menos 1 g, é a aceleração vertical da carga.
-3. A mediana de 5 amostras remove a batida das placas; uma integração dupla "com vazamento" dá
-   velocidade e um deslocamento aproximado sem deriva.
-4. Um detector de pico e vale com histerese adaptativa conta 1 repetição por pico.
-5. Subida = tempo com velocidade positiva entre o vale e o pico; descida = tempo com velocidade negativa até o próximo vale.
+## Como funciona a contagem (versão 2)
+Abordagem inspirada no projeto [aruntamura/rep-counter](https://github.com/aruntamura/rep-counter)
+(contador de repetições com o acelerômetro do celular), reescrita para o RepSensor:
 
-Nos testes com dados simulados (5 treinos, 3 séries cada) a contagem de repetições e séries bateu 100%,
-e os tempos de subida/descida tiveram erro médio de ~0,15 s. Na máquina real é isso que falta validar.
+1. Usa o **módulo** da aceleração |a|: girar ou inclinar o sensor/celular não cria movimento falso.
+2. Põe as leituras numa grade uniforme de 50 Hz (o celular entrega intervalos irregulares).
+3. A cada 0,2 s integra os últimos 30 s **por FFT**, só na faixa de 0,2 a 3 Hz → velocidade e altura estimada, sem deriva.
+4. Conta 1 repetição por pico de altura que subiu ≥ 30% da amplitude típica (e ≥ o mínimo dos Ajustes), já começou a descer,
+   teve aceleração real perto do pico e apareceu em 2 atualizações seguidas.
+5. Subida = tempo para ir de baixo até o alto, sem as pausas; descida = trecho de velocidade negativa.
+
+Testes com dados simulados (5 treinos de 3 séries, incluindo o aparelho girando até 0,6 rad e leituras irregulares de celular):
+contagem de repetições e séries 100% certa; erro médio de ~0,2 s na subida e ~0,15 s na descida.
 
 ## Limites conhecidos
 - O deslocamento é estimado: o gráfico mostra a forma do movimento, mas não dá centímetros confiáveis.
-- A primeira repetição de cada série costuma ter o tempo de subida um pouco menor que o real.
+- Os últimos ~0,4 s do gráfico ainda se ajustam enquanto chegam dados novos.
 - Movimentos muito lentos e uniformes (mais de ~4 s numa fase só) ficam fracos para o acelerômetro.
 - Para amplitude e velocidade exatas na versão final: encoder (ou sensor magnético AS5600) na polia.
 
