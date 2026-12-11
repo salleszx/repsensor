@@ -99,7 +99,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <canvas id="game"></canvas>
   <div class="hud">
     <div class="box"><div class="lbl" id="hudAluno">Série</div><div class="val" id="hudSet">1 de 3</div></div>
-    <div class="box" style="text-align:center"><div class="lbl">Repetição</div><div class="val" id="hudRep">0 / 8</div></div>
+    <div class="box" style="text-align:center"><div class="lbl">Repetição</div><div class="val" id="hudRep">0 / 8</div><div class="lbl" id="hudAmp"></div></div>
     <div class="box" style="text-align:right"><div class="lbl">Dentro do trilho</div><div class="val" id="hudPct">–</div></div>
   </div>
   <div></div>
@@ -122,7 +122,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="common.js"></script>
-<script src="../web/processor.js"></script>
+<script src="motion.js"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
@@ -139,13 +139,21 @@ let demo = false, demoTimer = null;
 let sensorConn = null, personalConn = null;
 let peerM = null, peerP = null, machineCode = null, pin = null;
 
-const live = new LiveHeight({ bottomZone: 0.09 });   // altura sem atraso (bonequinho e contagem)
+// Altura da carga (m). Vem pronta do celular-sensor ('h'); do ESP32 ou da demonstração vem a leitura bruta
+// e o cálculo é feito aqui, com o mesmo código (motion.js).
+const G = 9.80665, LSB = G / 8192;
+let heightM = 0, lastAmpMM = null;
+const tracker = new VertTracker({ onRep: (r) => { lastAmpMM = Math.round(r.amp * 1000); } });
 let armed = true;
-function feed(t, ax, ay, az) {
-  live.push(t, ax, ay, az);
+function feed(t, ax, ay, az) {           // leitura bruta no formato do MPU-6050 (±4 g)
+  tracker.push(t, ax * LSB, ay * LSB, az * LSB, null);
+  setHeight(tracker.p);
+}
+function setHeight(m) {
+  heightM = m;
   if (!cfg) return;
   // conta 1 repetição quando a carga passa de 60% do percurso depois de ter voltado abaixo de 25%
-  const y = live.p / (cfg.amp / 100);
+  const y = heightM / (cfg.amp / 100);
   if (armed && y > 0.6) { armed = false; if (cur && state === 'play') cur.detected++; }
   else if (y < 0.25) armed = true;
 }
@@ -249,10 +257,18 @@ function sanitize(c) {
   };
 }
 
+let sensorInfo = { ready: true };
 function onSensorData(m) {
-  if (!m || m.type !== 's' || !Array.isArray(m.d)) return;
+  if (!m || !Array.isArray(m.d)) return;
   const d = m.d;
-  for (let i = 0; i + 3 < d.length; i += 4) feed(+d[i], +d[i + 1], +d[i + 2], +d[i + 3]);
+  if (m.type === 'h') {                      // celular-sensor: altura em mm já calculada nele
+    for (let i = 0; i + 1 < d.length; i += 2) setHeight(+d[i + 1] / 1000);
+    sensorInfo = { ready: !!m.ready };
+    if (m.last && m.last.amp) lastAmpMM = m.last.amp;
+  } else if (m.type === 's') {               // leitura bruta (ESP32)
+    for (let i = 0; i + 3 < d.length; i += 4) feed(+d[i], +d[i + 1], +d[i + 2], +d[i + 3]);
+    sensorInfo = { ready: tracker.ready };
+  } else return;
   lastSensorData = now();
 }
 let lastSensorData = 0;
@@ -279,8 +295,7 @@ setInterval(() => { if (state !== 'pin') sendState(); }, 700);
 
 // ---------- Sessão ----------
 function startSession(c, isDemo) {
-  cfg = c; scores = []; setIdx = 0; demo = isDemo;
-  live.bottomZone = 0.3 * cfg.amp / 100;
+  cfg = c; scores = []; setIdx = 0; demo = isDemo; lastAmpMM = null;
   if (demo) startDemoSensor();
   show('gameView');
   $('hudAluno').textContent = cfg.aluno ? cfg.aluno + ' · série' : 'Série';
@@ -328,7 +343,6 @@ function reset() {
 }
 
 // ---------- Demonstração: um "aluno" simulado segue o trilho ----------
-const G = 9.80665;
 function demoPos(t) {
   if (state !== 'play' || !cfg) return 0;
   const tRel = t - tGuide0;
@@ -343,7 +357,7 @@ function demoPos(t) {
   return scale * RS.guideAt(tt - rep * T, c2).g;
 }
 function startDemoSensor() {
-  stopDemoSensor();
+  if (demoTimer) clearInterval(demoTimer);
   const gd = [0.2, -0.1, 0.97], gn = Math.hypot(...gd);
   demoTimer = setInterval(() => {
     const t = now(), h = 0.01;
@@ -356,10 +370,10 @@ function stopDemoSensor() { if (demoTimer) clearInterval(demoTimer); demoTimer =
 $('btnDemo').onclick = () => startSession(Object.assign({}, RS.DEFAULT_CFG, { aluno: 'Demonstração', series: 2, reps: 5, rest: 8 }), true);
 
 // ---------- Altura do bonequinho (0 = embaixo, 1 = no alto) ----------
-// Usa a integração com paradas (LiveHeight): responde na hora, erro de 1–2 cm nos testes.
+// Altura sem atraso, corrigida a cada parada da pilha (motion.js).
 function measuredY() {
   if (!cfg) return 0;
-  return Math.max(-0.2, Math.min(1.3, live.p / (cfg.amp / 100)));
+  return Math.max(-0.2, Math.min(1.3, heightM / (cfg.amp / 100)));
 }
 
 // ---------- Desenho ----------
@@ -483,7 +497,10 @@ function loop() {
     $('hudSet').textContent = (setIdx + 1) + ' de ' + cfg.series;
     $('hudRep').textContent = cur.rep + ' / ' + cfg.reps;
     $('hudPct').textContent = cur.total ? Math.round(cur.inside / cur.total * 100) + '%' : '–';
-    $('warn').classList.toggle('on', !sensorAlive());
+    const alive = sensorAlive(), calib = alive && !demo && !sensorInfo.ready;
+    $('warn').textContent = calib ? 'Calibrando o sensor: deixe a pilha parada' : 'Sensor desconectado';
+    $('warn').classList.toggle('on', !alive || calib);
+    $('hudAmp').textContent = lastAmpMM ? 'percurso ' + lastAmpMM + ' mm' : '';
     drawGame(t);
     if (tRel >= cfg.reps * T) endSet();
   } else if (state === 'rest') {

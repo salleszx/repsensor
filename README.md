@@ -36,9 +36,22 @@ Projetos usados como referência:
 - [ananthakrishnanbl/localJoy](https://github.com/ananthakrishnanbl/localJoy): padrão "a tela mostra um código e os celulares entram com ele".
 - [aruntamura/rep-counter](https://github.com/aruntamura/rep-counter): contagem de repetições com o acelerômetro do celular.
 
-O bonequinho usa a altura em tempo real (`LiveHeight` em `web/processor.js`): integra a aceleração e zera
-a velocidade sempre que a carga para, como os medidores de velocidade de barra (VBT). Nas simulações, o erro
-ficou em 1 a 2 cm, sem atraso, inclusive com o aparelho inclinando.
+O celular-sensor calcula a altura nele mesmo (`jogo/motion.js`) e manda pronta para a tela, em milímetros, 20 vezes por segundo:
+1. Ao ligar, com a pilha parada, aprende a direção e o valor da gravidade e o ruído do próprio sensor.
+2. Projeta a aceleração na vertical (usa o giroscópio quando o celular fornece), então a posição do celular na pilha não importa.
+3. Integra duas vezes para mover o bonequinho na hora.
+4. A cada parada da pilha, a velocidade tem que ser zero e, ao voltar para baixo, a altura também.
+   O trecho é refeito descontando o erro, como nos medidores de velocidade de barra (VBT).
+   Isso dá o percurso de cada repetição em mm, mostrado no celular-sensor e na tela.
+
+Simulação com ruído, viés e vibração de celular real, 60 leituras/s, celular preso na pilha:
+- percurso de cada repetição: erro médio de 4 mm (desvio de 5 mm, máximo de 15 mm);
+- altura ao vivo: erro de 1 cm;
+- repetições bem lentas (3 a 4 s): o percurso continua com erro de 1 a 2 cm, mas a altura ao vivo pode errar alguns cm;
+- com o celular na mão, a medida fica aproximada, a não ser que ele seja apoiado na mesa entre as repetições.
+
+Nenhum desses números foi medido com celular de verdade.
+No `jogo/sensor.html`, o botão "Só testar o sensor" mostra a altura e o percurso sem precisar da tela.
 
 ## 1. Material
 - ESP32 DevKit (qualquer um com Bluetooth LE; o ESP32-C3 e o S3 também servem, mas confira os pinos I2C)

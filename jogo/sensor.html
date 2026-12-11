@@ -25,6 +25,13 @@ input:focus-visible,button:focus-visible{outline:3px solid #ffc83d;outline-offse
 .meter div{height:100%;width:0;background:var(--ok);transition:width .1s}
 .muted{color:var(--sub);font-size:14px}
 ol{padding-left:20px;margin:8px 0 0}
+.big{font:700 64px/1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;margin:14px 0 2px}
+.big small{font-size:24px;color:var(--sub);margin-left:6px}
+canvas{display:block;width:100%;height:150px;background:#06222e;border-radius:12px;margin-top:12px}
+.row{display:flex;gap:10px}.row button{margin-top:10px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:6px}
+td,th{padding:5px 4px;text-align:right;border-bottom:1px solid #1d4a5a}th{color:var(--sub);font-weight:600;font-size:13px}
+td:first-child,th:first-child{text-align:left}
 </style>
 </head>
 <body>
@@ -36,37 +43,49 @@ ol{padding-left:20px;margin:8px 0 0}
       <div class="muted" style="margin-bottom:8px">Código da máquina (aparece na tela dela)</div>
       <input id="codeIn" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Código da máquina">
       <button id="btnGo">Conectar como sensor</button>
+      <button class="ghost" id="btnTest">Só testar o sensor (sem a tela)</button>
       <div class="msg" id="msg"></div>
     </div>
     <div class="card muted">
       <b style="color:var(--ink)">Como prender</b>
       <ol>
         <li>Prenda o celular bem firme em cima da pilha de pesos (braçadeira, elástico forte ou suporte).</li>
-        <li>A tela pode ficar para cima. Não deixe o celular solto: folga atrapalha a leitura.</li>
+        <li>Qualquer posição serve, mas sem folga: o celular tem que andar junto com a pilha.</li>
+        <li>Ao ligar, deixe a pilha parada 1 segundo para calibrar.</li>
         <li>Deixe esta página aberta e a tela ligada durante o treino.</li>
       </ol>
     </div>
   </section>
 
   <section id="vRun" hidden>
-    <h1>Sensor ligado</h1>
     <div class="card">
       <div class="state" id="st"><i></i><span id="stTxt">Conectando…</span></div>
-      <div class="meter" aria-hidden="true"><div id="bar"></div></div>
+      <div class="muted" style="margin-top:6px" id="calTxt">Deixe o celular parado para calibrar…</div>
+      <div class="big" id="hNow">0<small>mm</small></div>
+      <div class="muted">altura da carga agora <span id="mv"></span></div>
+      <canvas id="cv" aria-label="Gráfico da altura nos últimos 10 segundos"></canvas>
+      <div class="row"><button class="ghost" id="btnZero">Zerar altura</button><button class="ghost" id="btnCal">Calibrar de novo</button></div>
       <div class="muted" style="margin-top:10px" id="rate">–</div>
     </div>
-    <p class="muted">Pode prender o celular na máquina. A tela continua acesa sozinha.</p>
+    <div class="card">
+      <b>Repetições</b> <span class="muted" id="repCount"></span>
+      <table><thead><tr><th>#</th><th>Percurso</th><th>Subida</th><th>Descida</th></tr></thead><tbody id="repBody"></tbody></table>
+    </div>
+    <p class="muted">Precisão: o percurso de cada repetição é corrigido quando a pilha para (erro típico de 5 mm nos testes).
+      Para medir certo, prenda o celular firme na pilha. Na mão, a medida fica aproximada.</p>
     <button class="ghost" id="btnStop">Desligar sensor</button>
   </section>
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="common.js"></script>
+<script src="motion.js"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
-const K = 8192 / 9.80665;             // m/s² -> mesmo formato do MPU-6050 (±4 g)
-let peer = null, conn = null, code = '', running = false, buf = [], count = 0, retry = null;
+let peer = null, conn = null, code = '', running = false, offline = false, out = [], count = 0, retry = null;
+const tracker = new VertTracker({ onRep: addRep });
+const hist = [];                         // [t, mm] para o gráfico
 
 $('codeIn').value = (RS.params.get('maq') || localStorage.getItem('rs-sensor-maq') || '').replace(/\D/g, '').slice(0, 4);
 $('codeIn').addEventListener('input', () => { $('codeIn').value = $('codeIn').value.replace(/\D/g, '').slice(0, 4); });
@@ -76,40 +95,95 @@ function setState(ok, t) { $('st').classList.toggle('ok', ok); $('stTxt').textCo
 function onMotion(e) {
   const a = e.accelerationIncludingGravity;
   if (!a || a.x == null) return;
-  const t = Math.round(e.timeStamp || performance.now());
-  buf.push(t, Math.round(a.x * K), Math.round(a.y * K), Math.round(a.z * K));
+  const l = e.acceleration;
+  const t = e.timeStamp || performance.now();
+  tracker.push(t, a.x, a.y, a.z, l && l.x != null ? [l.x, l.y, l.z] : null);
   count++;
-  const dyn = Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81);
-  $('bar').style.width = Math.min(100, dyn * 40) + '%';
+  const mm = Math.round(tracker.p * 1000);
+  out.push(Math.round(t), mm);
+  hist.push([t, mm]);
+  while (hist.length && hist[0][0] < t - 10000) hist.shift();
 }
 
-// manda as leituras juntas, 10 vezes por segundo
-setInterval(() => {
-  if (!buf.length) return;
-  if (conn && conn.open) { try { conn.send({ type: 's', d: buf }); } catch (e) {} }
-  buf = [];
-}, 100);
-setInterval(() => { if (running) $('rate').textContent = count + ' leituras/s'; count = 0; }, 1000);
+function addRep(r) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${r.n}</td><td><b>${Math.round(r.amp * 1000)} mm</b></td><td>${r.up.toFixed(1)} s</td><td>${r.down.toFixed(1)} s</td>`;
+  $('repBody').prepend(tr);
+  while ($('repBody').children.length > 12) $('repBody').lastChild.remove();
+  $('repCount').textContent = '· ' + r.n;
+  try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+}
 
-$('btnGo').onclick = async () => {
+// manda a altura para a tela 20 vezes por segundo
+setInterval(() => {
+  if (!out.length) return;
+  const last = tracker.reps[tracker.reps.length - 1];
+  if (conn && conn.open) {
+    try {
+      conn.send({ type: 'h', d: out, ready: tracker.ready, n: tracker.reps.length,
+        last: last ? { amp: Math.round(last.amp * 1000), up: +last.up.toFixed(2), down: +last.down.toFixed(2) } : null });
+    } catch (e) {}
+  }
+  out = [];
+}, 50);
+
+setInterval(() => {
+  if (!running) return;
+  $('rate').textContent = count + ' leituras/s' + (tracker.fusion ? ' · com giroscópio' : '') +
+    (count && count < 30 ? ' · poucas leituras: feche outros apps' : '');
+  count = 0;
+}, 1000);
+
+function draw() {
+  if (!running) return;
+  requestAnimationFrame(draw);
+  $('hNow').innerHTML = Math.round(tracker.p * 1000) + '<small>mm</small>';
+  $('mv').textContent = !tracker.ready ? '' : tracker.still ? '· parada' : '· em movimento';
+  if (tracker.n) $('calTxt').textContent = tracker.ready ? tracker.calMsg + ' · limite de parada ' + (tracker.qThr).toFixed(2) + ' m/s²' : tracker.calMsg;
+  const cv = $('cv'), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  if (!hist.length) return;
+  const tEnd = hist[hist.length - 1][0];
+  let mx = 100; for (const q of hist) mx = Math.max(mx, q[1]);
+  const top = Math.ceil(mx / 100) * 100, y = (mm) => h - 14 - (mm / top) * (h - 28);
+  c.strokeStyle = '#1d4a5a'; c.fillStyle = '#9fbfcc'; c.font = '11px Inter,sans-serif'; c.lineWidth = 1;
+  for (let g = 0; g <= top; g += top / 2) { c.beginPath(); c.moveTo(0, y(g)); c.lineTo(w, y(g)); c.stroke(); c.fillText(g + ' mm', 4, y(g) - 3); }
+  c.strokeStyle = '#2fd18b'; c.lineWidth = 2.5; c.beginPath();
+  hist.forEach((q, i) => { const x = w - (tEnd - q[0]) / 10000 * w; i ? c.lineTo(x, y(q[1])) : c.moveTo(x, y(q[1])); });
+  c.stroke();
+}
+
+async function start(withScreen) {
   code = $('codeIn').value;
-  if (code.length !== 4) return msg('O código tem 4 números. Veja na tela da máquina.', true);
-  if (typeof DeviceMotionEvent === 'undefined') return msg('Este navegador não dá acesso ao sensor de movimento.', true);
+  if (withScreen && code.length !== 4) return msg('O código tem 4 números. Veja na tela da máquina.', true);
+  if (!window.isSecureContext) return msg('Abra pelo endereço https:// (o sensor não funciona sem ele).', true);
+  if (typeof DeviceMotionEvent === 'undefined') return msg('Este navegador não dá acesso ao sensor de movimento. Use o Chrome (Android) ou o Safari (iPhone).', true);
+  // iPhone pede permissão; alguns navegadores respondem "negado" e mandam as leituras mesmo assim,
+  // então liga o sensor de qualquer jeito e avisa se nada chegar
+  let denied = false;
   try {
-    if (typeof DeviceMotionEvent.requestPermission === 'function') {
-      const r = await DeviceMotionEvent.requestPermission();
-      if (r !== 'granted') return msg('Permissão de movimento negada. Libere "Movimento" nas configurações do site.', true);
-    }
+    if (typeof DeviceMotionEvent.requestPermission === 'function') denied = (await DeviceMotionEvent.requestPermission()) !== 'granted';
   } catch (e) { /* alguns navegadores não pedem */ }
-  if (!window.Peer) return msg('Sem internet para carregar a conexão.', true);
-  try { localStorage.setItem('rs-sensor-maq', code); } catch (e) {}
+  setTimeout(() => {
+    if (running && !tracker.n) $('calTxt').textContent = denied
+      ? 'Permissão de movimento negada. No iPhone: Ajustes > Safari > Movimento e orientação; depois recarregue a página.'
+      : 'Sem leituras de movimento. Use o Chrome (Android) ou o Safari (iPhone), pelo endereço https://.';
+  }, 2500);
+  if (withScreen && !window.Peer) return msg('Sem internet para carregar a conexão. Dá para usar "Só testar o sensor".', true);
+  if (withScreen) try { localStorage.setItem('rs-sensor-maq', code); } catch (e) {}
+  tracker.reset(); hist.length = 0; $('repBody').innerHTML = ''; $('repCount').textContent = '';
   window.addEventListener('devicemotion', onMotion);
-  running = true;
+  running = true; offline = !withScreen;
   $('vCode').hidden = true; $('vRun').hidden = false;
   RS.keepAwake();
-  connect();
-  setTimeout(() => { if (running && !count) setState(false, 'Sem leituras de movimento'); }, 3000);
-};
+  requestAnimationFrame(draw);
+  if (withScreen) connect(); else setState(true, 'Teste do sensor (sem a tela)');
+}
+$('btnGo').onclick = () => start(true);
+$('btnTest').onclick = () => start(false);
+$('btnZero').onclick = () => tracker.zero();
+$('btnCal').onclick = () => { tracker.reset(); hist.length = 0; };
 
 function connect() {
   clearTimeout(retry);
@@ -132,6 +206,7 @@ $('btnStop').onclick = () => {
   running = false; clearTimeout(retry);
   window.removeEventListener('devicemotion', onMotion);
   if (peer) peer.destroy();
+  peer = null; conn = null;
   $('vRun').hidden = true; $('vCode').hidden = false; msg('Sensor desligado.');
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) RS.keepAwake(); });
