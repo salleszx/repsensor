@@ -1,4 +1,41 @@
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><title>RepSensor</title>
-<meta http-equiv="refresh" content="0; url=web/"></head>
-<body><a href="web/">Abrir o RepSensor</a></body></html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepSensor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#06222e;color:#e6f4f9;font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 16px 48px}
+h1{font:700 clamp(34px,6vw,56px)/1.05 "Space Grotesk",system-ui,sans-serif;margin:0 0 10px}
+p{color:#9fbfcc;max-width:62ch;margin:0 0 26px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+a{display:block;text-decoration:none;color:inherit;background:#0b3343;border-radius:18px;padding:20px;border:2px solid transparent}
+a:hover,a:focus-visible{border-color:#ff2e7e;outline:none}
+a b{display:block;font:700 22px "Space Grotesk",sans-serif;margin-bottom:4px}
+a span{color:#9fbfcc;font-size:15px}
+a.main{background:#ff2e7e;color:#fff}a.main span{color:#ffe3ee}
+h2{font:700 18px "Space Grotesk",sans-serif;color:#9fbfcc;margin:30px 0 12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>RepSensor</h1>
+  <p>Transforma uma máquina comum de academia num jogo: um sensor na pilha de pesos mede cada repetição e o aluno guia um bonequinho por um trilho na tela.</p>
+  <h2>Jogo (3 aparelhos)</h2>
+  <div class="grid">
+    <a class="main" href="jogo/"><b>Tela da máquina</b><span>Mostra o PIN e o jogo. Abra no tablet, TV ou notebook.</span></a>
+    <a href="jogo/personal.html"><b>Celular do personal</b><span>Digita o PIN e define séries e repetições.</span></a>
+    <a href="jogo/sensor.html"><b>Celular-sensor</b><span>Fica preso na pilha de pesos (no lugar do sensor ESP32).</span></a>
+  </div>
+  <h2>Outras partes</h2>
+  <div class="grid">
+    <a href="web/"><b>Contador de repetições</b><span>Gráfico, séries e tempos num aparelho só.</span></a>
+    <a href="modelo-3d/"><b>Modelo 3D</b><span>A máquina com o sensor e a caixinha por dentro.</span></a>
+  </div>
+</main>
+</body>
+</html>

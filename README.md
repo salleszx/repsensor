@@ -8,7 +8,37 @@ mede o tempo de subida, de descida e de descanso.
 firmware/rep_sensor/rep_sensor.ino   código do ESP32 (Arduino)
 web/index.html                       tela do celular/tablet
 web/processor.js                     filtro do sinal + contagem (usado pela tela)
+jogo/                                jogo com 3 aparelhos: tela da máquina, personal e sensor
+modelo-3d/, caixa-3d/                visualização 3D e caixa para impressão
 ```
+
+Site: https://salleszx.github.io/repsensor/
+
+## Jogo (demonstração)
+
+Três aparelhos conversam direto pelo navegador:
+
+| Aparelho | Página | O que faz |
+|---|---|---|
+| Tela presa na máquina | `jogo/` | Mostra um PIN. Depois, o jogo: o aluno guia um bonequinho por um trilho de referência |
+| Celular do personal | `jogo/personal.html` | Digita o PIN da tela e define séries, repetições, tempo de subida/descida, descanso e percurso |
+| Sensor na pilha de pesos | `jogo/sensor.html` | Por enquanto é um celular; na versão final, o ESP32 + MPU-6050 |
+
+Fluxo: a tela mostra o PIN → o personal conecta e libera o treino → o aluno faz as séries seguindo o trilho
+(contagem regressiva, descanso entre séries) → no fim aparecem as estrelas (1 a 3 por série, pela % do tempo
+dentro do trilho) por 1 minuto → a tela volta para um PIN novo.
+
+Para a apresentação sem internet ou sem celulares: botão **Demonstração sem celulares** (ou tecla D) na tela da máquina.
+Esc volta para o PIN.
+
+Projetos usados como referência:
+- [peers/peerjs](https://github.com/peers/peerjs): conexão direta entre os aparelhos (WebRTC), usando o servidor público gratuito do PeerJS só para apresentar um aparelho ao outro.
+- [ananthakrishnanbl/localJoy](https://github.com/ananthakrishnanbl/localJoy): padrão "a tela mostra um código e os celulares entram com ele".
+- [aruntamura/rep-counter](https://github.com/aruntamura/rep-counter): contagem de repetições com o acelerômetro do celular.
+
+O bonequinho usa a altura em tempo real (`LiveHeight` em `web/processor.js`): integra a aceleração e zera
+a velocidade sempre que a carga para, como os medidores de velocidade de barra (VBT). Nas simulações, o erro
+ficou em 1 a 2 cm, sem atraso, inclusive com o aparelho inclinando.
 
 ## 1. Material
 - ESP32 DevKit (qualquer um com Bluetooth LE; o ESP32-C3 e o S3 também servem, mas confira os pinos I2C)

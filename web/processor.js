@@ -123,6 +123,7 @@
         restTimeout: 8,   // s parado para encerrar a série
         invert: false,    // conta "descer e voltar" em vez de "subir e voltar"
         window: 30,       // s analisados a cada atualização
+        updateMs: 200,    // a cada quantos ms recalcula (o jogo usa 100)
       }, opts);
       this.onRep = null; this.onRepUpdate = null; this.onSetEnd = null;
       this.reset();
@@ -149,7 +150,7 @@
       this.raw.push({ t, m: Math.hypot(ax, ay, az) * LSB_TO_MS2 });
       while (this.raw.length && t - this.raw[0].t > this.opts.window + 2) this.raw.shift();
       this.lastT = tMs;
-      if (tMs - this.lastUpdate >= UPDATE_MS) { this.lastUpdate = tMs; this._update(); }
+      if (tMs - this.lastUpdate >= (this.opts.updateMs || UPDATE_MS)) { this.lastUpdate = tMs; this._update(); }
       this._checkSetEnd(tMs);
     }
 
@@ -317,6 +318,52 @@
     }
   }
 
+  // ---------- Altura em tempo real (para o jogo) ----------
+  // Integra |a| - g duas vezes, sem atraso. A cada parada (aceleração quase zero por
+  // 0,3 s e velocidade baixa) zera a velocidade e reaprende a gravidade; se a parada
+  // é embaixo (pilha encostada), zera também a altura. É o que os medidores de
+  // velocidade de barra (VBT) fazem com uma IMU.
+  class LiveHeight {
+    constructor(opts = {}) { this.bottomZone = opts.bottomZone || 0.08; this.reset(); }
+    reset() { this.g = null; this.v = 0; this.p = 0; this.lastT = null; this.win = []; this.med = []; this.still = false; }
+    push(tMs, ax, ay, az) {
+      const m = Math.hypot(ax, ay, az) * LSB_TO_MS2;
+      if (this.lastT === null || tMs - this.lastT > 1000 || tMs < this.lastT) { this.lastT = tMs; if (this.g === null) { this.g = m; this.gN = 1; } return this.p; }
+      if (this.gN < 50) { this.gN++; this.g += (m - this.g) / this.gN; this.lastT = tMs; return this.p; } // 1º segundo: média = gravidade
+      let dt = (tMs - this.lastT) / 1000; this.lastT = tMs;
+      if (!(dt > 0)) return this.p;
+      const a = m - this.g;
+      // tranco forte enquanto descia = a pilha bateu embaixo: zera e ignora a vibração
+      if (Math.abs(a) > 4 && this.v < 0.05 && this.p < 4 * this.bottomZone) this.landedUntil = tMs + 150;
+      if (tMs < (this.landedUntil || 0)) { this.v = 0; this.aPrev = 0; this.p *= Math.exp(-dt / 0.05); this.win = []; return this.p; }
+      this.win.push({ t: tMs, a: Math.abs(a) });
+      while (this.win.length && this.win[0].t < tMs - 200) this.win.shift();
+      let mx = 0; for (const q of this.win) mx = Math.max(mx, q.a);
+      const aPrev = this.aPrev === undefined ? a : this.aPrev; this.aPrev = a;
+      const vPrev = this.v;
+      this.v += (a + aPrev) / 2 * dt;                                   // trapézio
+      const quiet = this.win.length >= 4 && mx < 0.2;
+      this.quietFor = quiet ? (this.quietFor || 0) + dt : 0;
+      // parado = sem aceleração e velocidade baixa, ou sem aceleração por 1,5 s
+      this.still = quiet && (Math.abs(this.v) < 0.07 || this.quietFor > 1.5);
+      this.stillFor = this.still ? (this.stillFor || 0) + dt : 0;
+      if (this.still) {
+        this.v = 0;
+        // parado por mais de 2 s: na máquina, a carga descansa embaixo -> altura volta a 0
+        if (this.stillFor > 2) this.p *= Math.exp(-dt / 0.3);
+        if (this.stillFor > 0.5) this.g += (m - this.g) * Math.min(1, dt / 1.5); // reaprende a gravidade parado
+        if (this.p < this.bottomZone) this.p *= Math.exp(-dt / 0.12); // parado embaixo -> altura 0
+      }
+      this.v -= this.v * dt / 30;
+      this.p += (this.v + vPrev) / 2 * dt;
+      this.p -= this.p * dt / 60;
+      // limites físicos: se algo absurdo acontecer (tranco, leitura perdida), não trava
+      this.v = Math.max(-3, Math.min(3, this.v));
+      this.p = Math.max(-0.5, Math.min(1.5, this.p));
+      return this.p;
+    }
+  }
+
   // ---------- Gerador de dados simulados (para testar sem a placa) ----------
   class Simulator {
     constructor(seed = 1, opts = {}) {
@@ -366,8 +413,9 @@
       this.t += this.dt + (this.jitter ? (this._rand() - 0.5) * 2 * this.jitter : 0);
       const s = this.t / 1000, h = 0.01;
       let acc = (this._pos(s + h) - 2 * this._pos(s) + this._pos(s - h)) / (h * h);
-      if (this._pos(s - 0.02) > 0.002 && this._pos(s) <= 0.002) { acc += 15; this.ring = 4; }
-      else if (this.ring > 0) { acc += (this.ring % 2 ? 12 : -12) * this.ring / 4; this.ring--; }
+      // batida das placas: vibração rápida com média zero (a carga já tinha parado)
+      if (this._pos(s - 0.02) > 0.002 && this._pos(s) <= 0.002) this.ring = 5;
+      if (this.ring > 0) { acc += [0, -4, 8, -16, 24, -12][this.ring]; this.ring--; }
       // vetor medido = gravidade + aceleração vertical, girado pela inclinação do aparelho
       const gTotal = 1 + acc / G;
       const ang = this.tilt * this._pos(s) / 0.3;
@@ -378,7 +426,7 @@
     }
   }
 
-  const api = { RepProcessor, Simulator };
+  const api = { RepProcessor, Simulator, LiveHeight };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(root, api);
 })(typeof window !== 'undefined' ? window : globalThis);

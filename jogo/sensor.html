@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepSensor — sensor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#06222e;--ink:#e6f4f9;--sub:#9fbfcc;--card:#0b3343;--hot:#ff2e7e;--ok:#2fd18b;--bad:#ff7a45;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:480px;margin:0 auto;padding:22px 16px 40px}
+h1{font:700 30px/1.08 "Space Grotesk",system-ui,sans-serif;margin:6px 0 14px}
+.brand{font:700 16px "Space Grotesk",sans-serif;color:var(--sub)}
+.card{background:var(--card);border-radius:18px;padding:18px;margin-bottom:14px}
+input{font:700 40px "Space Grotesk",sans-serif;letter-spacing:.4em;text-align:center;width:100%;height:76px;border:0;border-radius:14px;background:#dff1f7;color:#06222e}
+button{font:600 18px Inter,system-ui,sans-serif;width:100%;min-height:56px;border-radius:999px;border:0;background:var(--hot);color:#fff;cursor:pointer;margin-top:12px}
+button.ghost{background:transparent;border:1px solid #2a5b6c;color:var(--ink);font-size:16px;min-height:48px}
+input:focus-visible,button:focus-visible{outline:3px solid #ffc83d;outline-offset:2px}
+.msg{min-height:24px;color:var(--sub);margin-top:10px}.msg.err{color:var(--bad);font-weight:600}
+.state{display:flex;align-items:center;gap:12px;font:700 24px "Space Grotesk",sans-serif}
+.state i{width:18px;height:18px;border-radius:50%;background:var(--bad)}.state.ok i{background:var(--ok);box-shadow:0 0 18px var(--ok)}
+.meter{height:14px;border-radius:999px;background:#06222e;overflow:hidden;margin-top:12px}
+.meter div{height:100%;width:0;background:var(--ok);transition:width .1s}
+.muted{color:var(--sub);font-size:14px}
+ol{padding-left:20px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">RepSensor · sensor</div>
+  <section id="vCode">
+    <h1>Este celular vai ser o sensor da máquina</h1>
+    <div class="card">
+      <div class="muted" style="margin-bottom:8px">Código da máquina (aparece na tela dela)</div>
+      <input id="codeIn" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Código da máquina">
+      <button id="btnGo">Conectar como sensor</button>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="card muted">
+      <b style="color:var(--ink)">Como prender</b>
+      <ol>
+        <li>Prenda o celular bem firme em cima da pilha de pesos (braçadeira, elástico forte ou suporte).</li>
+        <li>A tela pode ficar para cima. Não deixe o celular solto: folga atrapalha a leitura.</li>
+        <li>Deixe esta página aberta e a tela ligada durante o treino.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="vRun" hidden>
+    <h1>Sensor ligado</h1>
+    <div class="card">
+      <div class="state" id="st"><i></i><span id="stTxt">Conectando…</span></div>
+      <div class="meter" aria-hidden="true"><div id="bar"></div></div>
+      <div class="muted" style="margin-top:10px" id="rate">–</div>
+    </div>
+    <p class="muted">Pode prender o celular na máquina. A tela continua acesa sozinha.</p>
+    <button class="ghost" id="btnStop">Desligar sensor</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const K = 8192 / 9.80665;             // m/s² -> mesmo formato do MPU-6050 (±4 g)
+let peer = null, conn = null, code = '', running = false, buf = [], count = 0, retry = null;
+
+$('codeIn').value = (RS.params.get('maq') || localStorage.getItem('rs-sensor-maq') || '').replace(/\D/g, '').slice(0, 4);
+$('codeIn').addEventListener('input', () => { $('codeIn').value = $('codeIn').value.replace(/\D/g, '').slice(0, 4); });
+function msg(t, err) { $('msg').textContent = t; $('msg').classList.toggle('err', !!err); }
+function setState(ok, t) { $('st').classList.toggle('ok', ok); $('stTxt').textContent = t; }
+
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const t = Math.round(e.timeStamp || performance.now());
+  buf.push(t, Math.round(a.x * K), Math.round(a.y * K), Math.round(a.z * K));
+  count++;
+  const dyn = Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81);
+  $('bar').style.width = Math.min(100, dyn * 40) + '%';
+}
+
+// manda as leituras juntas, 10 vezes por segundo
+setInterval(() => {
+  if (!buf.length) return;
+  if (conn && conn.open) { try { conn.send({ type: 's', d: buf }); } catch (e) {} }
+  buf = [];
+}, 100);
+setInterval(() => { if (running) $('rate').textContent = count + ' leituras/s'; count = 0; }, 1000);
+
+$('btnGo').onclick = async () => {
+  code = $('codeIn').value;
+  if (code.length !== 4) return msg('O código tem 4 números. Veja na tela da máquina.', true);
+  if (typeof DeviceMotionEvent === 'undefined') return msg('Este navegador não dá acesso ao sensor de movimento.', true);
+  try {
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      const r = await DeviceMotionEvent.requestPermission();
+      if (r !== 'granted') return msg('Permissão de movimento negada. Libere "Movimento" nas configurações do site.', true);
+    }
+  } catch (e) { /* alguns navegadores não pedem */ }
+  if (!window.Peer) return msg('Sem internet para carregar a conexão.', true);
+  try { localStorage.setItem('rs-sensor-maq', code); } catch (e) {}
+  window.addEventListener('devicemotion', onMotion);
+  running = true;
+  $('vCode').hidden = true; $('vRun').hidden = false;
+  RS.keepAwake();
+  connect();
+  setTimeout(() => { if (running && !count) setState(false, 'Sem leituras de movimento'); }, 3000);
+};
+
+function connect() {
+  clearTimeout(retry);
+  if (!running) return;
+  setState(false, 'Conectando à máquina ' + code + '…');
+  if (peer) peer.destroy();
+  peer = new Peer(RS.peerOptions());
+  peer.on('open', () => {
+    conn = peer.connect(RS.ids.machine(code), { reliable: false, serialization: 'json' });
+    conn.on('open', () => setState(true, 'Conectado à máquina ' + code));
+    conn.on('close', () => { setState(false, 'Conexão perdida. Reconectando…'); retry = setTimeout(connect, 2000); });
+  });
+  peer.on('error', (err) => {
+    setState(false, err.type === 'peer-unavailable' ? 'Máquina ' + code + ' não encontrada. Tentando de novo…' : 'Sem conexão. Tentando de novo…');
+    retry = setTimeout(connect, 3000);
+  });
+}
+
+$('btnStop').onclick = () => {
+  running = false; clearTimeout(retry);
+  window.removeEventListener('devicemotion', onMotion);
+  if (peer) peer.destroy();
+  $('vRun').hidden = true; $('vCode').hidden = false; msg('Sensor desligado.');
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) RS.keepAwake(); });
+}
+</script>
+</body>
+</html>

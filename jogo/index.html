@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepSensor — tela da máquina</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#06222e;--bg2:#0b3343;--ink:#e6f4f9;--sub:#9fbfcc;--ice:#dff1f7;--hot:#ff2e7e;--gold:#ffc83d;--ok:#2fd18b;--bad:#ff7a45;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif}
+.view{position:fixed;inset:0;display:none}
+.view.on{display:grid}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:48px;padding:0 20px;border-radius:999px;border:1px solid #2a5b6c;background:var(--bg2);color:var(--ink);cursor:pointer}
+button.hot{background:var(--hot);border-color:var(--hot);color:#fff}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+
+/* ---------- PIN ---------- */
+#pinView{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(16px,4vw,56px);padding:clamp(18px,4vw,56px);align-items:center}
+@media (max-width:760px){#pinView{grid-template-columns:1fr;overflow:auto;align-content:start}}
+.brand{font:700 20px "Space Grotesk",sans-serif;letter-spacing:.01em;color:var(--sub)}
+#pinView h1{font-size:clamp(30px,4.4vw,52px);line-height:1.05;margin:10px 0 18px}
+.pin{display:flex;gap:clamp(8px,1.4vw,16px);margin:6px 0 18px}
+.pin span{display:grid;place-items:center;width:clamp(58px,9vw,112px);aspect-ratio:3/4;border-radius:18px;background:var(--ice);color:var(--bg);font:700 clamp(42px,7vw,88px)/1 "Space Grotesk",sans-serif}
+.muted{color:var(--sub)}
+.qrrow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.qr{background:#fff;border-radius:14px;padding:8px;width:132px;height:132px;display:grid;place-items:center}
+.qr svg{width:100%;height:100%}
+.card{background:var(--bg2);border-radius:20px;padding:22px;display:grid;gap:12px}
+.card h2{margin:0;font-size:22px}
+.pill{display:inline-flex;align-items:center;gap:8px;font-weight:600}
+.pill i{width:12px;height:12px;border-radius:50%;background:var(--bad)}
+.pill.ok i{background:var(--ok)}
+.code{font:700 34px "Space Grotesk",sans-serif;letter-spacing:.08em}
+.url{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+
+/* ---------- JOGO ---------- */
+#gameView{grid-template-rows:auto 1fr auto}
+#game{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 22px;pointer-events:none}
+.hud .box{background:rgba(6,34,46,.72);border-radius:16px;padding:10px 16px}
+.hud .lbl{font-size:13px;color:var(--sub)}
+.hud .val{font:700 30px/1.1 "Space Grotesk",sans-serif}
+.cue{position:relative;z-index:1;justify-self:center;align-self:end;margin-bottom:22px;font:700 clamp(26px,4vw,44px) "Space Grotesk",sans-serif;padding:6px 26px;border-radius:999px;background:rgba(6,34,46,.72)}
+.overlay{position:absolute;inset:0;z-index:2;display:none;place-items:center;text-align:center;background:rgba(6,34,46,.82)}
+.overlay.on{display:grid}
+.overlay .big{font-size:clamp(64px,14vw,180px);line-height:1}
+.warn{position:absolute;z-index:3;left:50%;top:84px;transform:translateX(-50%);background:var(--bad);color:#140800;font-weight:700;padding:6px 16px;border-radius:999px;display:none}
+.warn.on{display:block}
+
+/* ---------- RESULTADO ---------- */
+#resultView{place-items:center;text-align:center;padding:24px;background:radial-gradient(circle at 50% 30%,#0f4257,var(--bg) 70%)}
+#resultView h1{font-size:clamp(34px,5vw,60px);margin:0 0 8px}
+.sets{display:flex;gap:clamp(12px,3vw,32px);justify-content:center;flex-wrap:wrap;margin:22px 0}
+.set{background:var(--bg2);border-radius:20px;padding:16px 22px;min-width:170px}
+.set b{display:block;font:700 18px "Space Grotesk",sans-serif;margin-bottom:6px}
+.stars{display:inline-flex;gap:4px}
+.stars svg{width:34px;height:34px}
+.total .stars svg{width:clamp(54px,8vw,92px);height:clamp(54px,8vw,92px)}
+@media (prefers-reduced-motion:no-preference){.pop{animation:pop .5s cubic-bezier(.2,1.6,.4,1) both}}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+</style>
+</head>
+<body>
+
+<!-- 1. Esperando o personal -->
+<section class="view on" id="pinView">
+  <div>
+    <div class="brand">RepSensor · máquina <span id="machineLabel">–</span></div>
+    <h1>Personal, digite este PIN no seu celular</h1>
+    <div class="pin" id="pinDigits"><span>·</span><span>·</span><span>·</span><span>·</span></div>
+    <div class="qrrow">
+      <div class="qr" id="qrPersonal" aria-label="QR code para o celular do personal"></div>
+      <div>
+        <div style="font-weight:600">Aponte a câmera para o QR</div>
+        <div class="muted">ou abra <span id="personalUrl" class="url"></span></div>
+        <div class="muted" id="netStatus" style="margin-top:6px">Conectando à internet…</div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Sensor da máquina</h2>
+    <div class="pill" id="sensorPill"><i></i><span id="sensorText">Sensor desconectado</span></div>
+    <div class="muted" id="sensorHelp">No celular que vai na pilha de pesos, abra o endereço abaixo e digite o código da máquina:</div>
+    <div class="code" id="machineCode">––––</div>
+    <div class="qrrow">
+      <div class="qr" id="qrSensor" aria-label="QR code para o celular-sensor"></div>
+      <div class="url" id="sensorUrl"></div>
+    </div>
+    <button id="btnDemo">Demonstração sem celulares</button>
+  </div>
+</section>
+
+<!-- 2. Jogo -->
+<section class="view" id="gameView">
+  <canvas id="game"></canvas>
+  <div class="hud">
+    <div class="box"><div class="lbl" id="hudAluno">Série</div><div class="val" id="hudSet">1 de 3</div></div>
+    <div class="box" style="text-align:center"><div class="lbl">Repetição</div><div class="val" id="hudRep">0 / 8</div></div>
+    <div class="box" style="text-align:right"><div class="lbl">Dentro do trilho</div><div class="val" id="hudPct">–</div></div>
+  </div>
+  <div></div>
+  <div class="cue" id="cue">Prepare-se</div>
+  <div class="warn" id="warn">Sensor desconectado</div>
+  <div class="overlay" id="overlay"><div><div class="muted" id="ovTop" style="font-size:22px"></div><div class="big" id="ovBig">3</div><div id="ovBottom" style="font-size:20px;margin-top:10px"></div></div></div>
+</section>
+
+<!-- 3. Resultado -->
+<section class="view" id="resultView">
+  <div>
+    <div class="brand" id="resAluno"></div>
+    <h1 id="resTitle">Treino concluído!</h1>
+    <div class="total" id="resTotal"></div>
+    <div class="sets" id="resSets"></div>
+    <div class="muted" id="resNext">Próximo aluno em 60 s</div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="common.js"></script>
+<script src="../web/processor.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const TOL = 0.22;           // meia largura do trilho (fração da amplitude)
+const LAG = 0.15;           // s: atraso típico do sensor, descontado na nota
+const RESULT_SECONDS = 60;
+
+let state = 'pin', cfg = null, setIdx = 0, tGuide0 = 0, restUntil = 0, resultUntil = 0;
+let scores = [];            // por série: {inside, total, detected, stars}
+let cur = null;             // série atual
+let trail = [];             // {t, y, inside}
+let yDisp = 0;
+let demo = false, demoTimer = null;
+let sensorConn = null, personalConn = null;
+let peerM = null, peerP = null, machineCode = null, pin = null;
+
+const live = new LiveHeight({ bottomZone: 0.09 });   // altura sem atraso (bonequinho e contagem)
+let armed = true;
+function feed(t, ax, ay, az) {
+  live.push(t, ax, ay, az);
+  if (!cfg) return;
+  // conta 1 repetição quando a carga passa de 60% do percurso depois de ter voltado abaixo de 25%
+  const y = live.p / (cfg.amp / 100);
+  if (armed && y > 0.6) { armed = false; if (cur && state === 'play') cur.detected++; }
+  else if (y < 0.25) armed = true;
+}
+
+function show(id) { for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id); }
+function now() { return performance.now() / 1000; }
+
+// ---------- Estrelas ----------
+const STAR = 'M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z';
+function starsHtml(n, cls = '') {
+  return `<span class="stars">${[1, 2, 3].map((i) => `<svg viewBox="0 0 24 24" class="${i <= n ? cls : ''}" style="animation-delay:${i * 0.15}s"><path d="${STAR}" fill="${i <= n ? '#ffc83d' : 'none'}" stroke="${i <= n ? '#ffc83d' : '#4d7584'}" stroke-width="1.6" stroke-linejoin="round"/></svg>`).join('')}</span>`;
+}
+
+// ---------- QR ----------
+function qr(el, text) {
+  if (!window.qrcode) { el.textContent = ''; return; }
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
+function pageUrl(page, key, val) {
+  const u = new URL(page, location.href);
+  u.search = ''; u.searchParams.set(key, val);
+  if (RS.params.get('peer')) u.searchParams.set('peer', RS.params.get('peer'));
+  return u.toString();
+}
+
+// ---------- Conexões ----------
+function setNet(text) { $('netStatus').textContent = text; }
+function startMachinePeer() {
+  if (!window.Peer) { setNet('Sem a biblioteca de conexão (sem internet?). A demonstração funciona mesmo assim.'); return; }
+  try { machineCode = localStorage.getItem('rs-maq'); } catch (e) {}
+  if (!machineCode) machineCode = RS.randomDigits(4);
+  peerM = new Peer(RS.ids.machine(machineCode), RS.peerOptions());
+  peerM.on('open', () => {
+    try { localStorage.setItem('rs-maq', machineCode); } catch (e) {}
+    $('machineCode').textContent = machineCode; $('machineLabel').textContent = machineCode;
+    const u = pageUrl('sensor.html', 'maq', machineCode);
+    $('sensorUrl').textContent = u; qr($('qrSensor'), u);
+  });
+  peerM.on('connection', (conn) => {
+    conn.on('open', () => {
+      if (sensorConn && sensorConn.open) sensorConn.close();
+      sensorConn = conn; updateSensor();
+      conn.send({ type: 'ok', machine: machineCode });
+    });
+    conn.on('data', onSensorData);
+    conn.on('close', () => { if (sensorConn === conn) { sensorConn = null; updateSensor(); } });
+  });
+  peerM.on('disconnected', () => setTimeout(() => peerM && !peerM.destroyed && peerM.reconnect(), 1500));
+  peerM.on('error', (err) => {
+    if (err.type === 'unavailable-id') {           // código já usado em outra aba/aparelho
+      peerM.destroy(); try { localStorage.removeItem('rs-maq'); } catch (e) {}
+      machineCode = RS.randomDigits(4); setTimeout(startMachinePeer, 300);
+    } else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
+      setNet('Sem conexão com a internet. Tentando de novo…');
+    }
+  });
+}
+
+function newPin() {
+  if (!window.Peer) return;
+  if (peerP) peerP.destroy();
+  pin = RS.randomDigits(4);
+  $('pinDigits').innerHTML = [...'····'].map((c) => `<span>${c}</span>`).join('');
+  peerP = new Peer(RS.ids.pin(pin), RS.peerOptions());
+  peerP.on('open', () => {
+    $('pinDigits').innerHTML = [...pin].map((c) => `<span>${c}</span>`).join('');
+    const u = pageUrl('personal.html', 'pin', pin);
+    $('personalUrl').textContent = u.replace(/\?.*/, ''); qr($('qrPersonal'), u);
+    setNet('Pronto. Esperando o personal.');
+  });
+  peerP.on('connection', (conn) => {
+    conn.on('open', () => {
+      if (personalConn && personalConn.open) personalConn.close();
+      personalConn = conn; sendState();
+    });
+    conn.on('data', (m) => {
+      if (!m || typeof m !== 'object') return;
+      if (m.type === 'config' && (state === 'pin' || state === 'result')) startSession(sanitize(m.cfg), false);
+      if (m.type === 'stop' && state !== 'pin' && state !== 'result') finish(true);
+    });
+    conn.on('close', () => { if (personalConn === conn) personalConn = null; });
+  });
+  peerP.on('disconnected', () => setTimeout(() => peerP && !peerP.destroyed && peerP.reconnect(), 1500));
+  peerP.on('error', (err) => {
+    if (err.type === 'unavailable-id') setTimeout(newPin, 200);
+    else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
+      setNet('Sem conexão com a internet. Tentando de novo…'); setTimeout(newPin, 5000);
+    }
+  });
+}
+
+function sanitize(c) {
+  const n = (v, lo, hi, d) => { v = +v; return isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+  const D = RS.DEFAULT_CFG;
+  return {
+    aluno: String((c && c.aluno) || '').slice(0, 24),
+    series: Math.round(n(c && c.series, 1, 6, D.series)), reps: Math.round(n(c && c.reps, 1, 20, D.reps)),
+    rest: Math.round(n(c && c.rest, 5, 300, D.rest)), up: n(c && c.up, 0.6, 5, D.up), down: n(c && c.down, 0.8, 6, D.down),
+    amp: n(c && c.amp, 8, 80, D.amp),
+  };
+}
+
+function onSensorData(m) {
+  if (!m || m.type !== 's' || !Array.isArray(m.d)) return;
+  const d = m.d;
+  for (let i = 0; i + 3 < d.length; i += 4) feed(+d[i], +d[i + 1], +d[i + 2], +d[i + 3]);
+  lastSensorData = now();
+}
+let lastSensorData = 0;
+function sensorAlive() { return demo || (sensorConn && sensorConn.open && now() - lastSensorData < 2); }
+function updateSensor() {
+  const ok = sensorConn && sensorConn.open;
+  $('sensorPill').classList.toggle('ok', !!ok);
+  $('sensorText').textContent = ok ? 'Sensor conectado' : 'Sensor desconectado';
+  $('sensorHelp').style.display = ok ? 'none' : '';
+}
+
+function sendState(extra) {
+  if (!personalConn || !personalConn.open) return;
+  try {
+    personalConn.send(Object.assign({
+      type: 'state', state, sensor: !!(sensorConn && sensorConn.open) || demo,
+      cfg, set: setIdx + 1, rep: cur ? cur.rep : 0,
+      live: cur && cur.total ? cur.inside / cur.total : null,
+      stars: scores.map((s) => s.stars), restLeft: state === 'rest' ? Math.max(0, restUntil - now()) : null,
+    }, extra || {}));
+  } catch (e) {}
+}
+setInterval(() => { if (state !== 'pin') sendState(); }, 700);
+
+// ---------- Sessão ----------
+function startSession(c, isDemo) {
+  cfg = c; scores = []; setIdx = 0; demo = isDemo;
+  live.bottomZone = 0.3 * cfg.amp / 100;
+  if (demo) startDemoSensor();
+  show('gameView');
+  $('hudAluno').textContent = cfg.aluno ? cfg.aluno + ' · série' : 'Série';
+  startSet();
+}
+function startSet() {
+  state = 'play';
+  cur = { inside: 0, total: 0, detected: 0, rep: 0 };
+  trail = [];
+  tGuide0 = now() + 3.5;      // 3 s de contagem regressiva
+  sendState();
+}
+function endSet() {
+  const frac = cur.total ? cur.inside / cur.total : 0;
+  const s = { frac, detected: cur.detected, stars: RS.starsFor(frac) };
+  scores.push(s);
+  cur = null;
+  setIdx++;
+  if (setIdx >= cfg.series) return finish(false);
+  state = 'rest'; restUntil = now() + cfg.rest;
+  sendState();
+}
+function finish(early) {
+  if (state === 'play' && cur && cur.total > 30) {
+    const frac = cur.inside / cur.total; scores.push({ frac, detected: cur.detected, stars: RS.starsFor(frac) });
+  }
+  cur = null;
+  if (!scores.length) { reset(); return; }
+  state = 'result'; resultUntil = now() + RESULT_SECONDS;
+  const total = Math.round(scores.reduce((a, s) => a + s.stars, 0) / scores.length);
+  $('resAluno').textContent = cfg.aluno || '';
+  $('resTitle').textContent = early ? 'Treino encerrado pelo personal' : total === 3 ? 'Perfeito! Treino concluído' : 'Treino concluído!';
+  $('resTotal').innerHTML = starsHtml(total, 'pop');
+  $('resSets').innerHTML = scores.map((s, i) => `<div class="set"><b>Série ${i + 1}</b>${starsHtml(s.stars)}<div class="muted">${Math.round(s.frac * 100)}% no trilho · ${s.detected} reps</div></div>`).join('');
+  show('resultView');
+  sendState({ type: 'result', total, scores });
+}
+function reset() {
+  stopDemoSensor();
+  state = 'pin'; cfg = null; scores = []; cur = null;
+  if (personalConn && personalConn.open) personalConn.close();
+  personalConn = null;
+  show('pinView');
+  newPin();
+}
+
+// ---------- Demonstração: um "aluno" simulado segue o trilho ----------
+const G = 9.80665;
+function demoPos(t) {
+  if (state !== 'play' || !cfg) return 0;
+  const tRel = t - tGuide0;
+  const delay = 0.12 + 0.08 * Math.sin(tRel * 0.4);  // o aluno às vezes atrasa um pouco
+  const tt = tRel - delay;
+  if (tt < 0) return 0;
+  const T = RS.guideCycle(cfg).T, rep = Math.floor(tt / T);
+  if (rep >= cfg.reps) return 0;
+  const sloppy = rep % 5 === 3;                      // de vez em quando uma repetição apressada
+  const scale = (cfg.amp / 100) * (0.95 + 0.08 * Math.sin(rep * 2.3));
+  const c2 = sloppy ? Object.assign({}, cfg, { down: cfg.down * 0.55 }) : cfg;
+  return scale * RS.guideAt(tt - rep * T, c2).g;
+}
+function startDemoSensor() {
+  stopDemoSensor();
+  const gd = [0.2, -0.1, 0.97], gn = Math.hypot(...gd);
+  demoTimer = setInterval(() => {
+    const t = now(), h = 0.01;
+    const acc = (demoPos(t + h) - 2 * demoPos(t) + demoPos(t - h)) / (h * h);
+    const k = (1 + acc / G) * 8192;
+    feed(t * 1000, ...gd.map((q) => Math.round((q / gn) * k + (Math.random() - 0.5) * 60)));
+  }, 20);
+}
+function stopDemoSensor() { if (demoTimer) clearInterval(demoTimer); demoTimer = null; demo = false; }
+$('btnDemo').onclick = () => startSession(Object.assign({}, RS.DEFAULT_CFG, { aluno: 'Demonstração', series: 2, reps: 5, rest: 8 }), true);
+
+// ---------- Altura do bonequinho (0 = embaixo, 1 = no alto) ----------
+// Usa a integração com paradas (LiveHeight): responde na hora, erro de 1–2 cm nos testes.
+function measuredY() {
+  if (!cfg) return 0;
+  return Math.max(-0.2, Math.min(1.3, live.p / (cfg.amp / 100)));
+}
+
+// ---------- Desenho ----------
+const cv = $('game'), ctx = cv.getContext('2d');
+function resize() {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+new ResizeObserver(resize).observe(cv);
+
+function drawGame(t) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  const top = h * 0.2, bot = h * 0.82;
+  const Y = (v) => bot - v * (bot - top);
+  const pps = Math.max(90, w / 9);          // pixels por segundo
+  const cx = w * 0.3;
+  const X = (tt) => cx + (tt - t) * pps;
+
+  // chão e teto do trilho
+  ctx.strokeStyle = 'rgba(159,191,204,.18)'; ctx.lineWidth = 1;
+  for (const v of [0, 1]) { ctx.beginPath(); ctx.moveTo(0, Y(v)); ctx.lineTo(w, Y(v)); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(159,191,204,.55)'; ctx.font = '600 13px Inter, sans-serif';
+  ctx.fillText('alto', 12, Y(1) - 8); ctx.fillText('embaixo', 12, Y(0) + 18);
+
+  // trilho de referência (o corredor)
+  const t0 = t - (cx / pps), t1 = t + (w - cx) / pps;
+  const T = RS.guideCycle(cfg).T, tEnd = tGuide0 + cfg.reps * T;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.lineWidth = TOL * 2 * (bot - top);
+  ctx.strokeStyle = 'rgba(223,241,247,.16)';
+  ctx.beginPath();
+  for (let tt = Math.max(t0, tGuide0 - 1); tt <= Math.min(t1, tEnd + 0.5); tt += 0.05) {
+    const g = RS.guideAt(tt - tGuide0, cfg).g;
+    tt === Math.max(t0, tGuide0 - 1) ? ctx.moveTo(X(tt), Y(g)) : ctx.lineTo(X(tt), Y(g));
+  }
+  ctx.stroke();
+  ctx.lineWidth = 2; ctx.setLineDash([8, 10]); ctx.strokeStyle = 'rgba(223,241,247,.55)'; ctx.stroke(); ctx.setLineDash([]);
+
+  // número de cada repetição no alto do trilho
+  ctx.fillStyle = 'rgba(223,241,247,.7)'; ctx.font = '700 16px "Space Grotesk", sans-serif'; ctx.textAlign = 'center';
+  const c = RS.guideCycle(cfg);
+  for (let r = 0; r < cfg.reps; r++) {
+    const tt = tGuide0 + r * T + c.bottom + c.up + c.top / 2;
+    if (tt > t0 && tt < t1) ctx.fillText(String(r + 1), X(tt), Y(1) - TOL * (bot - top) - 10);
+  }
+  ctx.textAlign = 'left';
+
+  // rastro do aluno
+  ctx.lineWidth = 5;
+  for (let i = 1; i < trail.length; i++) {
+    const a = trail[i - 1], b = trail[i];
+    if (b.t < t0) continue;
+    ctx.strokeStyle = b.inside ? '#2fd18b' : '#ff7a45';
+    ctx.beginPath(); ctx.moveTo(X(a.t), Y(a.y)); ctx.lineTo(X(b.t), Y(b.y)); ctx.stroke();
+  }
+
+  // linha do "agora"
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx, top - 40); ctx.lineTo(cx, bot + 30); ctx.stroke();
+
+  // bonequinho
+  const inside = trail.length ? trail[trail.length - 1].inside : true;
+  drawBuddy(cx, Y(yDisp), inside, yDisp);
+}
+
+function drawBuddy(x, y, inside, v) {
+  const col = inside ? '#ff2e7e' : '#ff7a45';
+  const s = Math.max(0.8, Math.min(1.3, cv.clientHeight / 700));
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.shadowColor = col; ctx.shadowBlur = inside ? 24 : 10;
+  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  const arm = Math.max(0, Math.min(1, v));            // braços sobem junto com a carga
+  ctx.beginPath(); ctx.arc(0, -34, 13, 0, 7); ctx.fill();               // cabeça
+  ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(0, 12); ctx.stroke(); // corpo
+  for (const sgn of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(0, -12);
+    ctx.lineTo(sgn * 20, -12 - 18 * arm + 6 * (1 - arm)); ctx.lineTo(sgn * 24, -30 - 22 * arm + 22 * (1 - arm)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(sgn * 12, 34); ctx.stroke();
+  }
+  // barra que ele segura
+  ctx.shadowBlur = 0; ctx.strokeStyle = '#dff1f7'; ctx.lineWidth = 5;
+  const by = -30 - 22 * arm + 22 * (1 - arm);
+  ctx.beginPath(); ctx.moveTo(-34, by); ctx.lineTo(34, by); ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- Laço principal ----------
+let lastFrame = now(), lastScore = 0;
+function loop() {
+  const t = now(), dt = Math.min(0.1, t - lastFrame); lastFrame = t;
+  if (state === 'play' || state === 'rest') {
+    const target = measuredY();
+    yDisp += (target - yDisp) * Math.min(1, dt * 14);
+  }
+  if (state === 'play') {
+    const T = RS.guideCycle(cfg).T, tRel = t - tGuide0;
+    const ov = $('overlay');
+    if (tRel < 0) {
+      ov.classList.add('on');
+      $('ovTop').textContent = 'Série ' + (setIdx + 1) + ' de ' + cfg.series;
+      $('ovBig').textContent = Math.ceil(-tRel);
+      $('ovBottom').textContent = 'Siga o trilho com o bonequinho';
+    } else ov.classList.remove('on');
+
+    // nota: amostra 30 vezes por segundo
+    if (tRel >= 0 && t - lastScore > 1 / 30) {
+      lastScore = t;
+      const g = RS.guideAt(tRel - LAG, cfg).g;
+      const inside = Math.abs(yDisp - g) <= TOL;
+      cur.total++; if (inside) cur.inside++;
+      trail.push({ t, y: yDisp, inside });
+      while (trail.length && t - trail[0].t > 12) trail.shift();
+    } else if (tRel < 0 && t - lastScore > 1 / 30) {
+      lastScore = t; trail.push({ t, y: yDisp, inside: true });
+    }
+    cur.rep = Math.min(cfg.reps, Math.max(0, Math.floor(tRel / T) + 1));
+    const ph = RS.guideAt(tRel, cfg).phase;
+    $('cue').textContent = tRel < 0 ? 'Prepare-se' : { bottom: 'Espere', up: 'Suba', top: 'Segure', down: 'Desça devagar' }[ph];
+    $('hudSet').textContent = (setIdx + 1) + ' de ' + cfg.series;
+    $('hudRep').textContent = cur.rep + ' / ' + cfg.reps;
+    $('hudPct').textContent = cur.total ? Math.round(cur.inside / cur.total * 100) + '%' : '–';
+    $('warn').classList.toggle('on', !sensorAlive());
+    drawGame(t);
+    if (tRel >= cfg.reps * T) endSet();
+  } else if (state === 'rest') {
+    const left = restUntil - t, last = scores[scores.length - 1];
+    $('overlay').classList.add('on');
+    $('ovTop').innerHTML = 'Série ' + setIdx + ' concluída ' + starsHtml(last.stars);
+    $('ovBig').textContent = Math.max(0, Math.ceil(left));
+    $('ovBottom').textContent = 'Descanso · próxima: série ' + (setIdx + 1) + ' de ' + cfg.series;
+    $('cue').textContent = 'Descanse';
+    if (left <= 0) startSet();
+  } else if (state === 'result') {
+    const left = Math.ceil(resultUntil - t);
+    $('resNext').textContent = 'Próximo aluno em ' + Math.max(0, left) + ' s';
+    if (left <= 0) reset();
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// teclas para a apresentação: D = demonstração, Esc = voltar ao PIN
+addEventListener('keydown', (e) => {
+  if (e.key === 'd' && state === 'pin') $('btnDemo').click();
+  if (e.key === 'Escape' && state !== 'pin') reset();
+});
+
+// leitura do estado para testes automáticos e depuração
+window.__rs = () => ({ state, cfg, set: setIdx, scores, guideStartEpoch: tGuide0 - now() + Date.now() / 1000, y: yDisp });
+
+startMachinePeer();
+newPin();
+RS.keepAwake();
+}
+</script>
+</body>
+</html>

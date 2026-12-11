@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepSensor — personal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dff1f7;--ink:#06222e;--sub:#3d5964;--card:#fff;--line:#b9dbe7;--hot:#ff2e7e;--gold:#f2a900;--ok:#0f9d63;--bad:#d9480f;color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+h1{font:700 32px/1.05 "Space Grotesk",system-ui,sans-serif;margin:6px 0 14px}
+.brand{font:700 16px "Space Grotesk",sans-serif;color:var(--sub)}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+label{display:block;font-weight:600;margin-bottom:6px}
+input{font:inherit;font-size:16px;width:100%;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 14px;background:#fff;color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+#pinIn{font:700 40px "Space Grotesk",sans-serif;letter-spacing:.4em;text-align:center;height:76px}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+button.hot{background:var(--hot);border-color:var(--hot);color:#fff;width:100%;font-size:18px;min-height:56px}
+button:disabled{opacity:.5}
+.msg{min-height:24px;color:var(--sub);margin-top:10px}.msg.err{color:var(--bad);font-weight:600}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.step{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;align-items:center;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.step button{border:0;border-radius:0;min-height:48px;padding:0;font-size:22px;background:#f1f8fb}
+.step output{text-align:center;font:700 20px "Space Grotesk",sans-serif;white-space:nowrap}
+.small{font-size:13px;color:var(--sub);margin-top:4px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.presets button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px}
+.pill i{width:10px;height:10px;border-radius:50%;background:var(--bad)}.pill.ok i{background:var(--ok)}
+.big{font:700 44px/1 "Space Grotesk",sans-serif}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.stars svg{width:26px;height:26px;vertical-align:-5px}
+.total .stars svg{width:54px;height:54px}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">RepSensor · personal</div>
+
+  <section class="view on" id="vPin">
+    <h1>Digite o PIN da tela da máquina</h1>
+    <div class="card">
+      <input id="pinIn" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="PIN de 4 números">
+      <div style="height:12px"></div>
+      <button class="hot" id="btnConn">Conectar</button>
+      <div class="msg" id="pinMsg"></div>
+    </div>
+  </section>
+
+  <section class="view" id="vCfg">
+    <h1>Treino do aluno</h1>
+    <div class="card">
+      <div class="pill" id="sensorPill"><i></i><span id="sensorTxt">Sensor…</span></div>
+    </div>
+    <div class="card">
+      <label for="aluno">Nome do aluno</label>
+      <input id="aluno" maxlength="24" placeholder="Opcional">
+    </div>
+    <div class="card">
+      <div class="presets" id="presets"></div>
+      <div class="grid" id="steppers"></div>
+    </div>
+    <button class="hot" id="btnGo">Liberar para o aluno</button>
+    <div class="msg" id="cfgMsg"></div>
+  </section>
+
+  <section class="view" id="vLive">
+    <h1 id="liveTitle">Treinando</h1>
+    <div class="card">
+      <div class="row"><span>Série</span><span class="big" id="lSet">1/3</span></div>
+      <div class="row"><span>Repetição</span><span class="big" id="lRep">0/8</span></div>
+      <div class="row"><span>Dentro do trilho (série atual)</span><span class="big" id="lPct">–</span></div>
+      <div class="row"><span>Séries feitas</span><span id="lStars">–</span></div>
+      <div class="row"><span>Sensor</span><span class="pill" id="lSensor"><i></i><span>–</span></span></div>
+    </div>
+    <button id="btnStop" style="width:100%">Encerrar treino agora</button>
+  </section>
+
+  <section class="view" id="vRes">
+    <h1>Resultado</h1>
+    <div class="card total" id="rTotal"></div>
+    <div class="card" id="rSets"></div>
+    <p class="small">A tela mostra a pontuação por 1 minuto e depois volta para o PIN do próximo aluno.</p>
+    <button class="hot" id="btnNew">Novo aluno (novo PIN)</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+let peer = null, conn = null, joinTimer = null;
+const STAR = 'M12 2.6l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17.2l-5.9 3.2 1.3-6.5L2.5 9.4l6.6-.8z';
+const starsHtml = (n) => `<span class="stars">${[1, 2, 3].map((i) => `<svg viewBox="0 0 24 24"><path d="${STAR}" fill="${i <= n ? '#f2a900' : 'none'}" stroke="${i <= n ? '#f2a900' : '#9fbfcc'}" stroke-width="1.6" stroke-linejoin="round"/></svg>`).join('')}</span>`;
+function view(id) { for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id); }
+
+// ---------- formulário ----------
+const FIELDS = [
+  { k: 'series', l: 'Séries', min: 1, max: 6, step: 1, f: (v) => v },
+  { k: 'reps', l: 'Repetições', min: 1, max: 20, step: 1, f: (v) => v },
+  { k: 'up', l: 'Subida', min: 0.6, max: 4, step: 0.1, f: (v) => v.toFixed(1).replace('.', ',') + ' s' },
+  { k: 'down', l: 'Descida', min: 0.8, max: 5, step: 0.1, f: (v) => v.toFixed(1).replace('.', ',') + ' s' },
+  { k: 'rest', l: 'Descanso', min: 10, max: 180, step: 5, f: (v) => v + ' s' },
+  { k: 'amp', l: 'Percurso da carga', min: 10, max: 60, step: 5, f: (v) => v + ' cm' },
+];
+const PRESETS = [
+  { n: 'Iniciante', c: { up: 2, down: 3, reps: 8, rest: 60 } },
+  { n: 'Padrão', c: { up: 1.5, down: 2.5, reps: 10, rest: 45 } },
+  { n: 'Avançado', c: { up: 1, down: 2, reps: 12, rest: 30 } },
+];
+let cfg = Object.assign({}, RS.DEFAULT_CFG);
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('rs-personal-cfg') || '{}')); } catch (e) {}
+$('steppers').innerHTML = FIELDS.map((f) => `<div><label>${f.l}</label><div class="step"><button data-k="${f.k}" data-d="-1" aria-label="Menos ${f.l}">−</button><output id="o-${f.k}"></output><button data-k="${f.k}" data-d="1" aria-label="Mais ${f.l}">+</button></div></div>`).join('');
+$('presets').innerHTML = PRESETS.map((p, i) => `<button data-p="${i}" aria-pressed="false">${p.n}</button>`).join('');
+function render() { for (const f of FIELDS) $('o-' + f.k).textContent = f.f(cfg[f.k]); }
+$('steppers').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const f = FIELDS.find((q) => q.k === b.dataset.k);
+  cfg[f.k] = Math.round(Math.min(f.max, Math.max(f.min, cfg[f.k] + f.step * +b.dataset.d)) * 10) / 10;
+  for (const p of document.querySelectorAll('#presets button')) p.setAttribute('aria-pressed', 'false');
+  render();
+});
+$('presets').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  Object.assign(cfg, PRESETS[+b.dataset.p].c);
+  for (const p of document.querySelectorAll('#presets button')) p.setAttribute('aria-pressed', String(p === b));
+  render();
+});
+render();
+
+// ---------- conexão ----------
+$('pinIn').value = (RS.params.get('pin') || '').replace(/\D/g, '').slice(0, 4);
+$('pinIn').addEventListener('input', () => { $('pinIn').value = $('pinIn').value.replace(/\D/g, '').slice(0, 4); });
+$('pinIn').addEventListener('keydown', (e) => e.key === 'Enter' && connect());
+$('btnConn').onclick = connect;
+function msg(id, t, err) { $(id).textContent = t; $(id).classList.toggle('err', !!err); }
+
+function connect() {
+  const pin = $('pinIn').value;
+  if (pin.length !== 4) return msg('pinMsg', 'O PIN tem 4 números. Veja na tela da máquina.', true);
+  if (!window.Peer) return msg('pinMsg', 'Sem internet para carregar a conexão.', true);
+  $('btnConn').disabled = true; msg('pinMsg', 'Conectando…');
+  if (peer) peer.destroy();
+  peer = new Peer(RS.peerOptions());
+  peer.on('open', () => {
+    conn = peer.connect(RS.ids.pin(pin), { reliable: true });
+    conn.on('open', () => { clearTimeout(joinTimer); view('vCfg'); RS.keepAwake(); });
+    conn.on('data', onData);
+    conn.on('close', () => {
+      if ($('vRes').classList.contains('on')) return;
+      view('vPin'); $('btnConn').disabled = false; msg('pinMsg', 'A tela da máquina desconectou. Digite o novo PIN.', true);
+    });
+  });
+  peer.on('error', (err) => {
+    $('btnConn').disabled = false; clearTimeout(joinTimer);
+    msg('pinMsg', err.type === 'peer-unavailable' ? 'PIN ' + pin + ' não encontrado. Confira na tela.' : 'Não consegui conectar. Verifique a internet.', true);
+  });
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(() => { $('btnConn').disabled = false; msg('pinMsg', 'A tela não respondeu. Tente de novo.', true); }, 12000);
+}
+
+function setPill(el, ok) { el.classList.toggle('ok', ok); el.querySelector('span').textContent = ok ? 'Sensor conectado' : 'Sensor desconectado'; }
+
+function onData(m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'state') {
+    setPill($('sensorPill'), !!m.sensor);
+    if (m.state === 'play' || m.state === 'rest') {
+      view('vLive');
+      const c = m.cfg || cfg;
+      $('liveTitle').textContent = (c.aluno ? c.aluno + ' · ' : '') + (m.state === 'rest' ? 'descansando ' + Math.ceil(m.restLeft || 0) + ' s' : 'treinando');
+      $('lSet').textContent = m.set + '/' + c.series;
+      $('lRep').textContent = m.rep + '/' + c.reps;
+      $('lPct').textContent = m.live == null ? '–' : Math.round(m.live * 100) + '%';
+      $('lStars').innerHTML = m.stars && m.stars.length ? m.stars.map(starsHtml).join(' ') : '–';
+      setPill($('lSensor'), !!m.sensor);
+    }
+  }
+  if (m.type === 'result') {
+    view('vRes');
+    $('rTotal').innerHTML = '<div class="small">Nota geral</div>' + starsHtml(m.total);
+    $('rSets').innerHTML = (m.scores || []).map((s, i) => `<div class="row"><span>Série ${i + 1}</span><span>${starsHtml(s.stars)} ${Math.round(s.frac * 100)}%</span></div>`).join('');
+  }
+}
+
+$('btnGo').onclick = () => {
+  if (!conn || !conn.open) return msg('cfgMsg', 'Sem conexão com a tela.', true);
+  cfg.aluno = $('aluno').value.trim();
+  try { localStorage.setItem('rs-personal-cfg', JSON.stringify(Object.assign({}, cfg, { aluno: '' }))); } catch (e) {}
+  conn.send({ type: 'config', cfg });
+  msg('cfgMsg', 'Liberado! O aluno já pode começar.');
+};
+$('btnStop').onclick = () => { if (conn && conn.open) conn.send({ type: 'stop' }); };
+$('btnNew').onclick = () => { if (peer) peer.destroy(); $('pinIn').value = ''; $('btnConn').disabled = false; msg('pinMsg', ''); view('vPin'); };
+}
+</script>
+</body>
+</html>
