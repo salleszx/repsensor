@@ -43,6 +43,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .hud{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 22px;pointer-events:none}
 .hud .box{background:rgba(6,34,46,.72);border-radius:16px;padding:10px 16px}
 .hud .lbl{font-size:13px;color:var(--sub)}
+.lat{position:absolute;left:22px;bottom:14px;z-index:1;font-size:13px;color:var(--sub)}
 .hud .val{font:700 30px/1.1 "Space Grotesk",sans-serif}
 .cue{position:relative;z-index:1;justify-self:center;align-self:end;margin-bottom:22px;font:700 clamp(26px,4vw,44px) "Space Grotesk",sans-serif;padding:6px 26px;border-radius:999px;background:rgba(6,34,46,.72)}
 .overlay{position:absolute;inset:0;z-index:2;display:none;place-items:center;text-align:center;background:rgba(6,34,46,.82)}
@@ -105,6 +106,7 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div></div>
   <div class="cue" id="cue">Prepare-se</div>
   <div class="warn" id="warn">Sensor desconectado</div>
+  <div class="lat" id="hudLat"></div>
   <div class="overlay" id="overlay"><div><div class="muted" id="ovTop" style="font-size:22px"></div><div class="big" id="ovBig">3</div><div id="ovBottom" style="font-size:20px;margin-top:10px"></div></div></div>
 </section>
 
@@ -196,7 +198,7 @@ function startMachinePeer() {
   peerM.on('connection', (conn) => {
     conn.on('open', () => {
       if (sensorConn && sensorConn.open) sensorConn.close();
-      sensorConn = conn; updateSensor();
+      sensorConn = conn; sensorLat = null; updateSensor();
       conn.send({ type: 'ok', machine: machineCode });
     });
     conn.on('data', onSensorData);
@@ -257,9 +259,18 @@ function sanitize(c) {
   };
 }
 
-let sensorInfo = { ready: true }, sensorRepN = null;
+let sensorInfo = { ready: true }, sensorRepN = null, sensorLat = null;
+setInterval(() => {
+  if (sensorConn && sensorConn.open) try { sensorConn.send({ type: 'ping', t: performance.now() }); } catch (e) {}
+}, 1000);
 function onSensorData(m) {
-  if (!m || !Array.isArray(m.d)) return;
+  if (!m || typeof m !== 'object') return;
+  if (m.type === 'pong') {                      // atraso da conexão (ida e volta / 2)
+    const rtt = performance.now() - m.t;
+    if (rtt >= 0 && rtt < 5000) sensorLat = sensorLat == null ? rtt / 2 : sensorLat * 0.7 + rtt / 2 * 0.3;
+    return;
+  }
+  if (!Array.isArray(m.d)) return;
   const d = m.d;
   if (m.type === 'h') {                      // celular-sensor: altura em mm já calculada nele
     for (let i = 0; i + 1 < d.length; i += 2) setHeight(+d[i + 1] / 1000);
@@ -438,28 +449,34 @@ function drawGame(t) {
 
   // bonequinho
   const inside = trail.length ? trail[trail.length - 1].inside : true;
-  drawBuddy(cx, Y(yDisp), inside, yDisp);
+  drawBuddy(cx, Y(yDisp), inside);
 }
 
-function drawBuddy(x, y, inside, v) {
+// Marcador do aluno: uma anilha pendurada no cabo. O centro dela é exatamente a altura medida pelo sensor.
+function drawBuddy(x, y, inside) {
   const col = inside ? '#ff2e7e' : '#ff7a45';
-  const s = Math.max(0.8, Math.min(1.3, cv.clientHeight / 700));
+  const s = Math.max(0.8, Math.min(1.4, cv.clientHeight / 650));
+  // cabo vindo de cima
+  ctx.strokeStyle = 'rgba(223,241,247,.5)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, y - 30 * s); ctx.stroke();
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
-  ctx.shadowColor = col; ctx.shadowBlur = inside ? 24 : 10;
-  ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 7; ctx.lineCap = 'round';
-  const arm = Math.max(0, Math.min(1, v));            // braços sobem junto com a carga
-  ctx.beginPath(); ctx.arc(0, -34, 13, 0, 7); ctx.fill();               // cabeça
-  ctx.beginPath(); ctx.moveTo(0, -20); ctx.lineTo(0, 12); ctx.stroke(); // corpo
-  for (const sgn of [-1, 1]) {
-    ctx.beginPath(); ctx.moveTo(0, -12);
-    ctx.lineTo(sgn * 20, -12 - 18 * arm + 6 * (1 - arm)); ctx.lineTo(sgn * 24, -30 - 22 * arm + 22 * (1 - arm)); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(sgn * 12, 34); ctx.stroke();
-  }
-  // barra que ele segura
-  ctx.shadowBlur = 0; ctx.strokeStyle = '#dff1f7'; ctx.lineWidth = 5;
-  const by = -30 - 22 * arm + 22 * (1 - arm);
-  ctx.beginPath(); ctx.moveTo(-34, by); ctx.lineTo(34, by); ctx.stroke();
+  ctx.shadowColor = col; ctx.shadowBlur = inside ? 28 : 12;
+  ctx.fillStyle = col;
+  ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.fill();             // anilha
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(6,34,46,.35)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.stroke();           // borda interna
+  ctx.fillStyle = '#06222e';
+  ctx.beginPath(); ctx.arc(0, 0, 7, 0, Math.PI * 2); ctx.fill();              // furo do pino
+  ctx.fillStyle = '#fff'; ctx.font = '700 10px "Space Grotesk", sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('KG', 0, -12); ctx.textAlign = 'left';
+  // gancho do cabo
+  ctx.strokeStyle = '#dff1f7'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(0, -24); ctx.stroke();
   ctx.restore();
+  // marca fina na altura exata (alinha com o rastro)
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x - 40 * s, y); ctx.lineTo(x - 32 * s, y); ctx.moveTo(x + 32 * s, y); ctx.lineTo(x + 40 * s, y); ctx.stroke();
 }
 
 // ---------- Laço principal ----------
@@ -468,7 +485,7 @@ function loop() {
   const t = now(), dt = Math.min(0.1, t - lastFrame); lastFrame = t;
   if (state === 'play' || state === 'rest') {
     const target = measuredY();
-    yDisp += (target - yDisp) * Math.min(1, dt * 14);
+    yDisp += (target - yDisp) * Math.min(1, dt * 30);   // quase sem atraso (~35 ms)
   }
   if (state === 'play') {
     const T = RS.guideCycle(cfg).T, tRel = t - tGuide0;
@@ -501,6 +518,7 @@ function loop() {
     $('warn').textContent = calib ? 'Calibrando o sensor: deixe a pilha parada' : 'Sensor desconectado';
     $('warn').classList.toggle('on', !alive || calib);
     $('hudAmp').textContent = lastAmpMM ? 'percurso ' + lastAmpMM + ' mm' : '';
+    $('hudLat').textContent = demo ? '' : sensorLat == null ? '' : 'atraso do sensor ' + Math.round(sensorLat + 17) + ' ms';
     drawGame(t);
     if (tRel >= cfg.reps * T) endSet();
   } else if (state === 'rest') {

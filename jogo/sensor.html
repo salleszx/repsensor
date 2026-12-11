@@ -111,6 +111,8 @@ function onMotion(e) {
   count++;
   const mm = Math.round(tracker.y * 1000);
   out.push(Math.round(t), mm);
+  // manda na hora (até ~60 vezes por segundo): o desenho na tela acompanha sem esperar
+  if (t - lastSend >= 15) flush(t);
   hist.push([t, mm]);
   while (hist.length && hist[0][0] < t - 10000) hist.shift();
 }
@@ -124,8 +126,9 @@ function addRep(r) {
   try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
 }
 
-// manda a altura para a tela 20 vezes por segundo
-setInterval(() => {
+let lastSend = 0;
+function flush(t) {
+  lastSend = t;
   if (!out.length) return;
   const last = tracker.reps[tracker.reps.length - 1];
   if (conn && conn.open) {
@@ -135,7 +138,8 @@ setInterval(() => {
     } catch (e) {}
   }
   out = [];
-}, 50);
+}
+setInterval(() => flush(performance.now()), 100);   // garantia, se as leituras atrasarem
 
 setInterval(() => {
   if (!running) return;
@@ -221,6 +225,7 @@ function connect() {
   peer.on('open', () => {
     conn = peer.connect(RS.ids.machine(code), { reliable: false, serialization: 'json' });
     conn.on('open', () => setState(true, 'Conectado à máquina ' + code));
+    conn.on('data', (m) => { if (m && m.type === 'ping') try { conn.send({ type: 'pong', t: m.t }); } catch (e) {} });
     conn.on('close', () => { setState(false, 'Conexão perdida. Reconectando…'); retry = setTimeout(connect, 2000); });
   });
   peer.on('error', (err) => {
