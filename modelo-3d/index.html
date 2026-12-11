@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepSensor em 3D</title>
+<meta name="claude:search" content="Modelo 3D interativo de um sensor de repetições preso na pilha de pesos de uma máquina de puxada, com animação das repetições e um tablet mostrando a contagem. Tem uma vista explodida da caixinha com ESP32, MPU-6050, bateria, carregador e ímãs. Parece uma vitrine de produto em 3D que se gira com o dedo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#e6f4f9);--sub:light-dark(#3d5964,#9fbfcc);--card:light-dark(#ffffff,#0b2f3d);--line:light-dark(#b9dbe7,#164252);--accent:#ff2e7e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+header{max-width:1240px;margin:0 auto;padding:20px 16px 8px}
+h1{font:700 clamp(30px,5vw,46px)/1.05 "Space Grotesk",system-ui,sans-serif;margin:0 0 6px}
+header p{margin:0;color:var(--sub);max-width:68ch}
+.stage{position:relative;max-width:1240px;margin:8px auto 0;padding:0 16px}
+.view{position:relative;height:min(74vh,700px);min-height:420px;border-radius:18px;overflow:hidden;background:light-dark(#c9e6f0,#041a23)}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.bar{position:absolute;left:12px;right:12px;top:12px;display:flex;flex-wrap:wrap;gap:8px;z-index:2}
+button{font:600 15px Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--sub);z-index:2;background:color-mix(in srgb,var(--card) 80%,transparent);padding:4px 10px;border-radius:999px}
+.lbl{position:absolute;left:0;top:0;z-index:1;pointer-events:none;font:600 13px Inter,system-ui,sans-serif;color:#06222e;background:#fff;border-radius:8px;padding:3px 8px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.18);transform:translate(-50%,-130%);transition:opacity .25s}
+.lbl::after{content:"";position:absolute;left:50%;bottom:-5px;width:8px;height:8px;background:#fff;transform:translateX(-50%) rotate(45deg)}
+.lbl.hot{background:var(--accent);color:#fff}.lbl.hot::after{background:var(--accent)}
+main{max-width:1240px;margin:0 auto;padding:24px 16px 40px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:24px}
+h2{font:700 22px/1.2 "Space Grotesk",system-ui,sans-serif;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.parts{list-style:none;margin:0;padding:0}
+.parts li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
+.parts li:last-child{border:0}
+.parts i{width:12px;height:12px;border-radius:3px;display:block;transform:translateY(1px)}
+.parts span:last-child{color:var(--sub);font-size:14px;text-align:end}
+.big{font:700 40px/1 "Space Grotesk",system-ui,sans-serif}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.figs div{font-size:14px;color:var(--sub)}
+.figs b{display:block;font:700 26px/1.1 "Space Grotesk",system-ui,sans-serif;color:var(--ink)}
+.note{font-size:14px;color:var(--sub);margin:10px 0 0}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:var(--sub);z-index:0}
+@media (prefers-reduced-motion:reduce){.lbl{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>RepSensor: como fica pronto</h1>
+  <p>Uma caixinha de 8 cm presa por ímã na pilha de pesos mede cada repetição e manda para o tablet da máquina. Gire com o dedo ou o mouse, e abra a caixa para ver as peças.</p>
+</header>
+
+<div class="stage">
+  <div class="view" id="view">
+    <div id="loading">Carregando o modelo 3D…</div>
+    <div class="bar">
+      <button id="bMachine" aria-pressed="true">Na máquina</button>
+      <button id="bBox" aria-pressed="false">Por dentro da caixa</button>
+      <button id="bPlay" aria-pressed="false">Pausar</button>
+    </div>
+    <div class="hint" id="hint">Arraste para girar · pinça ou roda para zoom</div>
+  </div>
+</div>
+
+<main>
+  <section>
+    <h2>A caixinha</h2>
+    <div class="figs">
+      <div><b>80 × 54</b>mm de base</div>
+      <div><b>31 mm</b>de altura</div>
+      <div><b>~95 g</b>com bateria</div>
+    </div>
+    <ul class="parts" id="parts"></ul>
+    <p class="note">Medidas do arquivo para impressão 3D (caixa_repsensor.scad). O peso é estimado.</p>
+  </section>
+  <section>
+    <h2>Como funciona na máquina</h2>
+    <ul class="parts">
+      <li><i style="background:#ff6a1f"></i><span>Ímãs prendem a caixa na placa de cima da pilha, que sobe e desce a cada repetição</span><span></span></li>
+      <li><i style="background:#2f7de1"></i><span>O MPU-6050 sente a aceleração; o ESP32 manda 50 leituras por segundo por Bluetooth</span><span></span></li>
+      <li><i style="background:#0b2f3d"></i><span>O tablet conta as repetições, mede subida, descida e descanso, e desenha o gráfico</span><span></span></li>
+      <li><i style="background:#9aa4ad"></i><span>Carrega por USB-C; uma bateria de 2000 mAh deve durar vários dias de treino</span><span></span></li>
+    </ul>
+    <p class="note">Visualização ilustrativa: a máquina é genérica e a animação usa repetições de exemplo.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const PARTS = [
+  { k: 'lid',  name: 'Tampa com nome e visor do LED', c: '#ff6a1f', info: 'PETG' },
+  { k: 'esp',  name: 'ESP32 DevKit (Bluetooth)',      c: '#1c1f24', info: '51 × 28 mm' },
+  { k: 'bat',  name: 'Bateria Li-ion 3,7 V 2000 mAh', c: '#2f7de1', info: '50 × 34 × 10 mm' },
+  { k: 'mpu',  name: 'Sensor MPU-6050',               c: '#1747b8', info: '21 × 16 mm' },
+  { k: 'tp',   name: 'Carregador TP4056 USB-C',        c: '#3b5bdb', info: '26 × 17 mm' },
+  { k: 'sw',   name: 'Chave liga-desliga',            c: '#55606b', info: 'SS12D00' },
+  { k: 'mag',  name: '2 ímãs de neodímio',            c: '#c3ccd4', info: '20 × 3 mm' },
+  { k: 'body', name: 'Caixa com encaixe dos ímãs',    c: '#2b2f36', info: 'PETG' },
+];
+document.getElementById('parts').innerHTML = PARTS.map(p => `<li><i style="background:${p.c}"></i><span>${p.name}</span><span>${p.info}</span></li>`).join('');
+
+const view = document.getElementById('view');
+if (!window.THREE) { document.getElementById('loading').textContent = 'Não foi possível carregar o 3D. Verifique a conexão.'; }
+else init();
+
+function init() {
+  document.getElementById('loading').remove();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  view.prepend(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark';
+  scene.background = new THREE.Color(dark ? '#041a23' : '#c9e6f0');
+  scene.fog = new THREE.Fog(scene.background, 6, 14);
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.005, 50);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.49;
+  controls.minDistance = 0.12; controls.maxDistance = 7;
+
+  scene.add(new THREE.HemisphereLight('#ffffff', dark ? '#0b2f3d' : '#9fc9d6', 0.75));
+  const sun = new THREE.DirectionalLight('#ffffff', 0.9);
+  sun.position.set(2.5, 4, 3); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 3, bottom: -1, near: 0.5, far: 12 });
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+  const fill = new THREE.PointLight('#ffd9c2', 0.35, 4); fill.position.set(-1, 1.2, 1.2); scene.add(fill);
+
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.55, metalness: 0.1 }, o));
+  const steel = M('#3a4048', { metalness: 0.5, roughness: 0.45 });
+  const chrome = M('#d9dee3', { metalness: 0.95, roughness: 0.18 });
+  const plateMat = M('#22252a', { roughness: 0.7 });
+  const padMat = M('#101214', { roughness: 0.85 });
+  function box(w, h, d, mat, x = 0, y = 0, z = 0, parent = scene) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  }
+  function cyl(r, h, mat, x, y, z, parent = scene, seg = 32) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+    m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  }
+
+  // ---------- Chão ----------
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(6, 64), M(dark ? '#0b2f3d' : '#e9f6fa', { roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  const mat = box(1.5, 0.01, 1.9, M('#1a1d21', { roughness: 0.95 }), 0, 0.005, 0.25);
+
+  // ---------- Máquina de puxada (genérica) ----------
+  const SZ = -0.2; // z da pilha
+  box(1.0, 0.07, 0.55, steel, 0, 0.045, SZ);
+  for (const x of [-0.42, 0.42]) box(0.08, 2.15, 0.08, steel, x, 1.1, SZ);
+  box(0.92, 0.08, 0.08, steel, 0, 2.16, SZ);
+  box(0.08, 0.08, 0.95, steel, 0, 2.16, SZ + 0.45);
+  box(0.08, 0.9, 0.08, steel, 0, 0.45, 0.62);           // coluna do banco
+  box(0.08, 0.06, 0.95, steel, 0, 0.06, 0.4);            // base do banco
+  box(0.42, 0.07, 0.36, padMat, 0, 0.52, 0.72);          // assento
+  box(0.08, 0.5, 0.08, steel, 0, 0.82, 0.55);
+  cyl(0.06, 0.5, padMat, 0, 0.78, 0.55).rotation.z = Math.PI / 2; // apoio das coxas
+  for (const x of [-0.15, 0.15]) cyl(0.012, 1.9, chrome, x, 1.03, SZ);
+
+  // pilha de pesos: 12 placas; as 5 de cima sobem (pino na 6ª)
+  const PLATE_H = 0.036, GAP = 0.003, N = 12, MOVING = 5;
+  const moving = new THREE.Group(); scene.add(moving);
+  for (let i = 0; i < N; i++) {
+    const y = 0.08 + PLATE_H / 2 + i * (PLATE_H + GAP);
+    const p = box(0.38, PLATE_H, 0.2, plateMat, 0, y, SZ, i >= N - MOVING ? moving : scene);
+    if (i >= N - MOVING) p.position.y = y;
+  }
+  const topY = 0.08 + N * (PLATE_H + GAP);
+  box(0.4, 0.05, 0.22, steel, 0, topY + 0.025, SZ, moving);              // placa-cabeça
+  cyl(0.008, 1.1, chrome, 0, topY - 0.55, SZ, moving);                    // haste seletora
+  const pin = cyl(0.007, 0.16, M('#ff2e7e'), 0, 0.08 + (N - MOVING - 0.5) * (PLATE_H + GAP), SZ + 0.08, scene);
+  pin.rotation.x = Math.PI / 2;
+
+  // polias e cabo
+  const pulleyMat = M('#8b949e', { metalness: 0.6, roughness: 0.35 });
+  const pulleyA = cyl(0.06, 0.03, pulleyMat, 0, 2.08, SZ); pulleyA.rotation.z = Math.PI / 2;
+  const pulleyB = cyl(0.06, 0.03, pulleyMat, 0, 2.08, SZ + 0.88); pulleyB.rotation.z = Math.PI / 2;
+  const cableMat = M('#0d0f12', { roughness: 0.4 });
+  const cableStack = cyl(0.005, 1, cableMat, 0, 0, SZ - 0.06);
+  const cableTop = box(0.01, 0.01, 0.88, cableMat, 0, 2.14, SZ + 0.44);
+  const cableFront = cyl(0.005, 1, cableMat, 0, 0, SZ + 0.94);
+  const handle = new THREE.Group(); scene.add(handle);
+  const bar = cyl(0.016, 1.1, chrome, 0, 0, 0, handle); bar.rotation.z = Math.PI / 2;
+  for (const x of [-0.5, 0.5]) { const g = cyl(0.02, 0.14, padMat, x * 0.88, -0.03, 0, handle); g.rotation.z = Math.PI / 2 + x * 0.6; }
+  handle.position.set(0, 1.55, SZ + 0.94);
+
+  // ---------- Tablet com a tela ----------
+  const tabCanvas = document.createElement('canvas'); tabCanvas.width = 640; tabCanvas.height = 420;
+  const tabTex = new THREE.CanvasTexture(tabCanvas); tabTex.encoding = THREE.sRGBEncoding;
+  const tablet = new THREE.Group(); scene.add(tablet);
+  box(0.03, 0.03, 0.32, steel, 0, 0, -0.16, tablet);
+  box(0.27, 0.185, 0.012, M('#111317'), 0, 0, 0, tablet);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.164), new THREE.MeshBasicMaterial({ map: tabTex, toneMapped: false }));
+  screen.position.z = 0.0065; tablet.add(screen);
+  tablet.position.set(0.5, 1.25, SZ + 0.32); tablet.rotation.y = -0.45; tablet.rotation.x = -0.12;
+
+  // ---------- A caixinha (medidas reais, em metros) ----------
+  const mm = (v) => v / 1000;
+  const sensor = new THREE.Group();
+  sensor.position.set(0, topY + 0.05, SZ + 0.03);
+  moving.add(sensor);
+  const parts = {};
+  const EX = 80.4, EY = 54.4, EH = 30, W = 2.2, F = 4;
+  const bodyMat = M('#2b2f36', { roughness: 0.6 });
+  const body = new THREE.Group(); sensor.add(body); parts.body = body;
+  box(mm(EX), mm(F), mm(EY), bodyMat, 0, mm(F / 2), 0, body);
+  box(mm(EX), mm(EH - F), mm(W), bodyMat, 0, mm(F + (EH - F) / 2), mm(-EY / 2 + W / 2), body);
+  box(mm(EX), mm(EH - F), mm(W), bodyMat, 0, mm(F + (EH - F) / 2), mm(EY / 2 - W / 2), body);
+  box(mm(W), mm(EH - F), mm(EY), bodyMat, mm(-EX / 2 + W / 2), mm(F + (EH - F) / 2), 0, body);
+  box(mm(W), mm(EH - F), mm(EY), bodyMat, mm(EX / 2 - W / 2), mm(F + (EH - F) / 2), 0, body);
+  box(mm(1), mm(4.5), mm(9), M('#0d0f12'), mm(EX / 2 + 0.1), mm(F + 4), mm(12), body); // rasgo USB-C
+
+  const lid = new THREE.Group(); sensor.add(lid); parts.lid = lid;
+  box(mm(EX), mm(2.4), mm(EY), M('#ff6a1f', { roughness: 0.5 }), 0, 0, 0, lid);
+  const lidLabel = document.createElement('canvas'); lidLabel.width = 512; lidLabel.height = 128;
+  { const c = lidLabel.getContext('2d'); c.fillStyle = '#ffffff'; c.font = '700 72px "Space Grotesk", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('RepSensor', 256, 66); }
+  const lt = new THREE.Mesh(new THREE.PlaneGeometry(mm(56), mm(14)), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(lidLabel), transparent: true }));
+  lt.rotation.x = -Math.PI / 2; lt.position.set(0, mm(1.25), mm(8)); lid.add(lt);
+  const led = new THREE.Mesh(new THREE.CircleGeometry(mm(1.6), 20), new THREE.MeshBasicMaterial({ color: '#4dabff' }));
+  led.rotation.x = -Math.PI / 2; led.position.set(mm(-6), mm(1.26), mm(-12)); lid.add(led);
+  lid.userData.base = mm(EH + 1.2);
+
+  const bat = new THREE.Group(); sensor.add(bat); parts.bat = bat;
+  box(mm(50), mm(10), mm(34), M('#2f7de1', { roughness: 0.4 }), 0, 0, 0, bat);
+  box(mm(50.2), mm(10.2), mm(8), M('#e8eef4'), 0, 0, mm(4), bat);
+  bat.position.set(mm(-8), 0, mm(2)); bat.userData.base = mm(F + 2 + 5);
+
+  const esp = new THREE.Group(); sensor.add(esp); parts.esp = esp;
+  box(mm(51), mm(1.6), mm(28), M('#1c1f24'), 0, 0, 0, esp);
+  box(mm(18), mm(3), mm(16), M('#c9ced3', { metalness: 0.8, roughness: 0.3 }), mm(14), mm(2.3), 0, esp);
+  box(mm(6), mm(1), mm(15), M('#20232a'), mm(19.5), mm(1.3), 0, esp); // antena
+  box(mm(6), mm(3), mm(8), M('#b9c0c7', { metalness: 0.8 }), mm(-24), mm(2.3), 0, esp); // USB
+  for (let i = 0; i < 15; i++) for (const z of [-12.7, 12.7]) box(mm(1), mm(2), mm(1), M('#d4b04c', { metalness: 0.8 }), mm(-17.8 + i * 2.54), mm(-1.6), mm(z), esp);
+  const espLed = new THREE.Mesh(new THREE.SphereGeometry(mm(1), 12, 8), new THREE.MeshBasicMaterial({ color: '#4dabff' }));
+  espLed.position.set(mm(-14), mm(1.2), mm(-10)); esp.add(espLed);
+  esp.position.set(mm(-8), 0, 0); esp.userData.base = mm(F + 15 + 0.8);
+
+  const mpu = new THREE.Group(); sensor.add(mpu); parts.mpu = mpu;
+  box(mm(21), mm(1.6), mm(16), M('#1747b8'), 0, 0, 0, mpu);
+  box(mm(4), mm(1), mm(4), M('#111'), 0, mm(1.2), 0, mpu);
+  mpu.position.set(mm(29), 0, mm(-11)); mpu.userData.base = mm(F + 5.8);
+
+  const tp = new THREE.Group(); sensor.add(tp); parts.tp = tp;
+  box(mm(26), mm(1.6), mm(17), M('#3b5bdb'), 0, 0, 0, tp);
+  box(mm(7), mm(3.2), mm(9), M('#b9c0c7', { metalness: 0.8 }), mm(10), mm(2.4), 0, tp);
+  tp.position.set(mm(26), 0, mm(12)); tp.userData.base = mm(F + 1.6);
+
+  const sw = new THREE.Group(); sensor.add(sw); parts.sw = sw;
+  box(mm(12), mm(6), mm(6), M('#55606b'), 0, 0, 0, sw);
+  box(mm(2), mm(3), mm(4), M('#e8eef4'), 0, 0, mm(-4), sw);
+  sw.position.set(mm(24), 0, mm(-EY / 2 + 5)); sw.userData.base = mm(F + 11);
+
+  const mag = new THREE.Group(); sensor.add(mag); parts.mag = mag;
+  for (const x of [-20, 20]) cyl(mm(10), mm(3), M('#c3ccd4', { metalness: 0.9, roughness: 0.25 }), mm(x), 0, 0, mag);
+  mag.userData.base = mm(1.5);
+
+  const explode = { lid: [0, 0.085, 0], esp: [0, 0.058, 0], bat: [0, 0.03, 0], mpu: [0.045, 0.016, -0.004], tp: [0.045, 0.016, 0.008], sw: [0, 0.01, -0.025], mag: [0, -0.016, 0], body: [0, 0, 0] };
+  const baseX = {}, baseZ = {};
+  for (const k in parts) { baseX[k] = parts[k].position.x; baseZ[k] = parts[k].position.z; }
+
+  // ---------- Etiquetas ----------
+  const labels = [];
+  function label(text, obj, offset, mode, hot) {
+    const el = document.createElement('div'); el.className = 'lbl' + (hot ? ' hot' : ''); el.textContent = text;
+    view.appendChild(el); labels.push({ el, obj, offset: new THREE.Vector3(...offset), mode });
+  }
+  label('Sensor RepSensor', sensor, [0, 0.05, 0], 'machine', true);
+  label('Tablet com a contagem', tablet, [0, 0.13, 0], 'machine');
+  label('Pilha de pesos', scene, [-0.25, 0.3, SZ + 0.1], 'machine');
+  const lblNames = { lid: 'Tampa', esp: 'ESP32', bat: 'Bateria', mpu: 'MPU-6050', tp: 'Carregador USB-C', sw: 'Liga/desliga', mag: 'Ímãs', body: 'Caixa' };
+  const lblOff = { lid: [0, 0.004, 0], esp: [mm(-18), 0.004, 0], bat: [mm(-18), 0.007, 0], mpu: [mm(8), 0.003, 0], tp: [mm(8), 0.003, 0], sw: [0, 0.005, 0], mag: [mm(-20), 0.0, 0], body: [mm(-EX / 2), mm(10), mm(EY / 2)] };
+  for (const k in lblNames) label(lblNames[k], parts[k], lblOff[k], 'box', k === 'mpu');
+
+  // ---------- Animação das repetições ----------
+  const AMP = 0.28;
+  const REP = { up: 1.1, top: 0.25, down: 1.9, bottom: 0.55 };
+  const REP_T = REP.up + REP.top + REP.down + REP.bottom, REPS = 10, REST = 7;
+  const SET_T = REPS * REP_T + REST;
+  const ease = (x) => 0.5 - 0.5 * Math.cos(Math.PI * x);
+  function lift(t) {
+    const st = t % SET_T, inRest = st >= REPS * REP_T;
+    const n = Math.floor(st / REP_T), e = st - n * REP_T;
+    let h = 0;
+    if (!inRest) {
+      if (e < REP.up) h = ease(e / REP.up);
+      else if (e < REP.up + REP.top) h = 1;
+      else if (e < REP.up + REP.top + REP.down) h = 1 - ease((e - REP.up - REP.top) / REP.down);
+    }
+    const count = inRest ? REPS : n + (e >= REP.up ? 1 : 0);
+    return { h: h * AMP, count, set: Math.floor(t / SET_T) % 4 + 1, inRest, rest: st - REPS * REP_T, phase: !inRest && e < REP.up ? 'subida' : 'descida' };
+  }
+  const hist = [];
+  function drawTablet(s, t) {
+    const c = tabCanvas.getContext('2d'), W = 640, H = 420;
+    c.fillStyle = '#0c1014'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#9fb0bd'; c.font = '600 26px Inter, sans-serif'; c.textAlign = 'left';
+    c.fillText('RepSensor · Série ' + s.set, 26, 46);
+    c.fillStyle = '#4ade80'; c.beginPath(); c.arc(W - 36, 38, 8, 0, 7); c.fill();
+    c.fillStyle = '#ffffff'; c.font = '700 150px "Space Grotesk", sans-serif';
+    c.fillText(String(s.count), 26, 190);
+    c.fillStyle = '#9fb0bd'; c.font = '600 24px Inter, sans-serif';
+    c.fillText(s.inRest ? 'Descanso ' + Math.floor(s.rest) + ' s' : 'repetições', 30, 230);
+    c.textAlign = 'right'; c.fillStyle = '#ffffff'; c.font = '700 34px "Space Grotesk", sans-serif';
+    c.fillText('1,1 s', W - 30, 120); c.fillText('1,9 s', W - 30, 190);
+    c.fillStyle = '#9fb0bd'; c.font = '600 22px Inter, sans-serif';
+    c.fillText('subida', W - 30, 146); c.fillText('descida', W - 30, 216);
+    // gráfico
+    const gx = 26, gy = 260, gw = W - 52, gh = 135;
+    c.strokeStyle = '#243039'; c.lineWidth = 2; c.strokeRect(gx, gy, gw, gh);
+    for (let i = 1; i < hist.length; i++) {
+      const a = hist[i - 1], b = hist[i];
+      const X = (q) => gx + gw - (t - q.t) / 8 * gw, Y = (q) => gy + gh - 12 - q.h / AMP * (gh - 24);
+      if (t - a.t > 8) continue;
+      c.strokeStyle = b.h >= a.h ? '#338ced' : '#e76624'; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(X(a), Y(a)); c.lineTo(X(b), Y(b)); c.stroke();
+    }
+    tabTex.needsUpdate = true;
+  }
+
+  // ---------- Modos de câmera ----------
+  let mode = 'machine', ex = 0, playing = !reduce;
+  const camGoal = { pos: new THREE.Vector3(), tgt: new THREE.Vector3() }; let flying = 0;
+  function sensorWorld() { const v = new THREE.Vector3(); sensor.getWorldPosition(v); return v; }
+  function setMode(m) {
+    mode = m;
+    document.getElementById('bMachine').setAttribute('aria-pressed', m === 'machine');
+    document.getElementById('bBox').setAttribute('aria-pressed', m === 'box');
+    if (m === 'machine') { camGoal.pos.set(2.3, 1.75, 2.6); camGoal.tgt.set(0, 1.0, 0); controls.minDistance = 0.4; }
+    else { const s = new THREE.Vector3(0, topY + 0.08, SZ + 0.03); camGoal.tgt.copy(s).add(new THREE.Vector3(0.015, 0.06, 0)); camGoal.pos.copy(s).add(new THREE.Vector3(0.07, 0.09, 0.26)); controls.minDistance = 0.08; }
+    flying = 1;
+  }
+  document.getElementById('bMachine').onclick = () => setMode('machine');
+  document.getElementById('bBox').onclick = () => setMode('box');
+  const bPlay = document.getElementById('bPlay');
+  function syncPlay() { bPlay.textContent = playing ? 'Pausar' : 'Animar'; bPlay.setAttribute('aria-pressed', !playing); }
+  bPlay.onclick = () => { playing = !playing; syncPlay(); }; syncPlay();
+  camera.position.set(2.3, 1.75, 2.6); controls.target.set(0, 1.0, 0);
+  setMode('machine'); flying = 0;
+
+  const ro = new ResizeObserver(() => {
+    const w = view.clientWidth, h = view.clientHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  });
+  ro.observe(view);
+  controls.addEventListener('start', () => { flying = 0; });
+
+  let simT = 2.0, last = performance.now(), tabTimer = 0;
+  const tmp = new THREE.Vector3();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (playing && mode === 'machine') simT += dt;
+    const s = lift(simT);
+    // na vista da caixa, a pilha volta para baixo e a caixa abre
+    const h = mode === 'box' ? 0 : s.h;
+    moving.position.y += (h - moving.position.y) * (mode === 'box' ? 0.1 : 1);
+    const stackTop = topY + 0.05 + moving.position.y;
+    cableStack.scale.y = 2.08 - stackTop; cableStack.position.y = (2.08 + stackTop) / 2;
+    const hy = 1.55 - moving.position.y;
+    handle.position.y = hy;
+    cableFront.scale.y = 2.08 - hy; cableFront.position.y = (2.08 + hy) / 2;
+
+    ex += ((mode === 'box' ? 1 : 0) - ex) * Math.min(1, dt * 4);
+    for (const k in parts) {
+      const p = parts[k]; if (p.userData.base === undefined) continue;
+      p.position.set(baseX[k] + explode[k][0] * ex, p.userData.base + explode[k][1] * ex, baseZ[k] + explode[k][2] * ex);
+    }
+    sensor.position.y = topY + 0.05 + 0.03 * ex;
+    const blink = (Math.sin(now / 180) > 0) ? '#4dabff' : '#1b4f80';
+    led.material.color.set(blink); espLed.material.color.set(blink);
+
+    if (playing && mode === 'machine') { hist.push({ t: simT, h: s.h }); while (hist.length && simT - hist[0].t > 8.5) hist.shift(); }
+    tabTimer += dt; if (tabTimer > 0.06) { tabTimer = 0; drawTablet(s, simT); }
+
+    if (flying) {
+      
+      const k = Math.min(1, dt * 5); camera.position.lerp(camGoal.pos, k); controls.target.lerp(camGoal.tgt, k);
+      if (camera.position.distanceTo(camGoal.pos) < 0.002) flying = 0;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+
+    const w = view.clientWidth, hh = view.clientHeight;
+    for (const L of labels) {
+      const on = L.mode === mode;
+      if (L.obj === scene) tmp.copy(L.offset); else { L.obj.getWorldPosition(tmp); tmp.add(L.offset); }
+      tmp.project(camera);
+      const vis = on && tmp.z < 1 && Math.abs(tmp.x) < 1.05 && Math.abs(tmp.y) < 1.05;
+      L.el.style.opacity = vis ? 1 : 0;
+      if (vis) L.el.style.transform = `translate(${(tmp.x + 1) / 2 * w}px, ${(1 - tmp.y) / 2 * hh}px) translate(-50%, -130%)`;
+    }
+    requestAnimationFrame(frame);
+  }
+  drawTablet(lift(simT), simT);
+  requestAnimationFrame(frame);
+}
+}
+</script>
+</body>
+</html>

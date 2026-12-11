@@ -77,3 +77,9 @@ e os tempos de subida/descida tiveram erro médio de ~0,15 s. Na máquina real �
 - A primeira repetição de cada série costuma ter o tempo de subida um pouco menor que o real.
 - Movimentos muito lentos e uniformes (mais de ~4 s numa fase só) ficam fracos para o acelerômetro.
 - Para amplitude e velocidade exatas na versão final: encoder (ou sensor magnético AS5600) na polia.
+
+## Modelo 3D
+- `modelo-3d/index.html`: visualização interativa do produto final (máquina + sensor + vista explodida da caixa). Online: https://salleszx.github.io/repsensor/modelo-3d/
+- `caixa-3d/caixa_repsensor.scad`: caixa paramétrica no OpenSCAD (grátis). Mude `parte` para `caixa`, `tampa` ou `tudo`.
+- `caixa-3d/caixa.stl` e `caixa-3d/tampa.stl`: prontos para fatiar (Cura, PrusaSlicer, Bambu Studio). PETG ou PLA, 0,2 mm, 20%, sem suporte.
+  Ferragens: 4 parafusos M3 x 8, 2 ímãs de neodímio 20 x 3 mm (colar com cola epóxi), 2 parafusos M2,5 para o MPU-6050.
