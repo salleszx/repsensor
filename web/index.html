@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#191919">
+<title>RepSensor — contador de repetições</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f4f2; --surface-1: #ffffff; --border: #e2e2de;
+    --text-primary: #191919; --text-secondary: #666666;
+    --grid: #ececea; --axis: #c9c9c4;
+    --series-up: #257de0; --series-down: #f47230;
+    --accent: #257de0; --good: #008a17; --warn: #b26b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #111111; --surface-1: #191919; --border: #2c2c2c;
+      --text-primary: #efefef; --text-secondary: #9c9c9c;
+      --grid: #262626; --axis: #3a3a3a;
+      --series-up: #338ced; --series-down: #e76624;
+      --accent: #338ced; --good: #0aac23; --warn: #d28e05;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text-primary);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 12px 24px;
+  }
+  main { max-width: 980px; margin: 0 auto; display: grid; gap: 12px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  h1 { font-size: 18px; margin: 0 auto 0 0; }
+  button {
+    font: inherit; border: 1px solid var(--border); background: var(--surface-1);
+    color: var(--text-primary); border-radius: 10px; padding: 9px 14px; cursor: pointer;
+    min-height: 44px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .status { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--axis); }
+  .dot.on { background: var(--good); }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .card h2 { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 700px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile .label { font-size: 13px; color: var(--text-secondary); }
+  .tile .value { font-size: 34px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tile .sub { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .tile.hero .value { font-size: 64px; }
+  .tile.flash { animation: flash .5s ease-out; }
+  @keyframes flash { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+  .chart-wrap { position: relative; }
+  canvas { display: block; width: 100%; }
+  #live { height: 220px; }
+  #bars { height: 180px; }
+  .legend { display: flex; gap: 14px; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 9px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.15);
+    white-space: nowrap; display: none; font-variant-numeric: tabular-nums;
+  }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; font-size: 14px; }
+  .settings label { display: grid; gap: 4px; }
+  .settings input[type=range] { width: 100%; }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  .empty { color: var(--text-secondary); font-size: 14px; padding: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RepSensor</h1>
+    <span class="status"><span class="dot" id="dot"></span><span id="status">Desconectado</span></span>
+    <button class="primary" id="btnPhone">Usar este celular</button>
+    <button id="btnConnect">Conectar sensor ESP32</button>
+    <button id="btnSim">Simulação</button>
+    <button id="btnReset">Zerar treino</button>
+    <button id="btnCsv">Exportar CSV</button>
+  </header>
+
+  <section class="card tiles">
+    <div class="tile hero" id="tileReps"><div class="label">Repetições na série</div><div class="value" id="vReps">0</div><div class="sub" id="vTotal">Total: 0</div></div>
+    <div class="tile"><div class="label">Série</div><div class="value" id="vSet">–</div><div class="sub" id="vSetState">aguardando movimento</div></div>
+    <div class="tile"><div class="label">Última repetição</div><div class="value" id="vRepTime">–</div><div class="sub" id="vRepPhases">subida – · descida –</div></div>
+    <div class="tile"><div class="label" id="vClockLabel">Descanso</div><div class="value" id="vClock">–</div><div class="sub" id="vPace">ritmo –</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Movimento em tempo real (últimos 10 s)</h2>
+    <div class="chart-wrap"><canvas id="live" aria-label="Gráfico do deslocamento estimado nos últimos 10 segundos"></canvas></div>
+    <div class="muted">Linha = deslocamento estimado da carga (sobe na subida, desce na descida). Os números marcam cada repetição contada.</div>
+  </section>
+
+  <section class="card">
+    <h2>Repetição por repetição — <span id="barsTitle">série atual</span></h2>
+    <div class="legend"><span><i style="background:var(--series-up)"></i>Subida (s)</span><span><i style="background:var(--series-down)"></i>Descida (s)</span></div>
+    <div class="chart-wrap"><canvas id="bars" aria-label="Tempo de subida e descida de cada repetição"></canvas><div class="tooltip" id="tip"></div></div>
+    <div class="empty" id="barsEmpty">As barras aparecem quando a primeira repetição for contada.</div>
+  </section>
+
+  <section class="card">
+    <h2>Séries</h2>
+    <table>
+      <thead><tr><th>Série</th><th>Reps</th><th>Duração</th><th>Subida média</th><th>Descida média</th><th>Descanso antes</th></tr></thead>
+      <tbody id="setsBody"><tr><td colspan="6" class="empty" style="text-align:left">Nenhuma série ainda.</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Ajustes</h2>
+    <div class="settings">
+      <label>Sensibilidade (amplitude mínima): <b id="lblAmp"></b>
+        <input type="range" id="inAmp" min="0.005" max="0.10" step="0.005" value="0.02">
+        <span class="muted">Mais à esquerda conta movimentos menores; mais à direita ignora tremidas.</span></label>
+      <label>Fim da série após: <b id="lblRest"></b>
+        <input type="range" id="inRest" min="4" max="30" step="1" value="8">
+        <span class="muted">Segundos parado para considerar a série encerrada.</span></label>
+      <label style="align-content:start"><span><input type="checkbox" id="inSpeak" checked> Falar a contagem em voz alta</span>
+        <span class="muted">Útil com o celular preso na máquina, longe dos olhos.</span></label>
+      <label style="align-content:start"><span><input type="checkbox" id="inInvert"> Inverter subida/descida</span>
+        <span class="muted">Marque se o sensor estiver num ponto que desce quando você faz força (ex.: cabo do lado da polia).</span></label>
+    </div>
+  </section>
+
+  <p class="muted">Protótipo. O deslocamento vem de um acelerômetro, então o gráfico mostra a forma do movimento, não centímetros exatos; os tempos têm erro de alguns décimos de segundo. Para amplitude e velocidade exatas, use um encoder na polia.</p>
+</main>
+
+<script src="processor.js"></script>
+<script>
+const SERVICE_UUID = '8f1d0001-5c3a-4d7e-9b1a-2a6f3c9e7b10';
+const DATA_UUID    = '8f1d0002-5c3a-4d7e-9b1a-2a6f3c9e7b10';
+const WINDOW_MS = 10000;
+
+const $ = (id) => document.getElementById(id);
+let proc = new RepProcessor();
+let samples = [];        // {t, p}
+let markers = [];        // {t, p, n}
+let lastT = 0;           // tempo do sensor (ms) da última amostra
+let device = null, simTimer = null, wakeLock = null;
+let lastSetShown = null; // série mostrada nas barras
+
+function fmt(x, d = 1) { return x == null || isNaN(x) ? '–' : x.toFixed(d).replace('.', ','); }
+function fmtClock(s) { if (s == null) return '–'; s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+// ---------- Processador ----------
+function wireProcessor() {
+  proc.onRep = (rep, set) => {
+    lastSetShown = set;
+    const tile = $('tileReps'); tile.classList.remove('flash'); void tile.offsetWidth; tile.classList.add('flash');
+    if (navigator.vibrate) navigator.vibrate(40);
+    speak(String(rep.n));
+    renderTables();
+  };
+  proc.onRepUpdate = () => renderTables();
+  proc.onSetEnd = (set) => {
+    renderTables();
+    speak('Série ' + set.n + ': ' + set.reps.length + (set.reps.length === 1 ? ' repetição' : ' repetições') + '. Descanso.');
+  };
+}
+wireProcessor();
+
+function handleSample(t, ax, ay, az) {
+  const s = proc.push(t, ax, ay, az);
+  lastT = t;
+  samples.push({ t, p: s.p });
+  if (s.rep) markers.push({ t: s.peak.t, p: s.peak.p, n: s.rep.n });
+  while (samples.length && t - samples[0].t > WINDOW_MS + 1000) samples.shift();
+  while (markers.length && t - markers[0].t > WINDOW_MS + 1000) markers.shift();
+}
+
+// ---------- Voz ----------
+function speak(text) {
+  if (!$('inSpeak').checked || !('speechSynthesis' in window)) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'pt-BR'; u.rate = 1.15;
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+// ---------- Sensor do próprio celular ----------
+let phoneOn = false, phoneGotData = false;
+const MS2_TO_COUNTS = 8192 / 9.80665; // mesmo formato do MPU-6050 em ±4 g
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  if (!phoneGotData) { phoneGotData = true; setStatus('Sensor do celular ligado', true); }
+  handleSample(e.timeStamp || performance.now(), a.x * MS2_TO_COUNTS, a.y * MS2_TO_COUNTS, a.z * MS2_TO_COUNTS);
+}
+async function startPhone() {
+  if (phoneOn) { stopPhone(); return; }
+  if (typeof DeviceMotionEvent === 'undefined') { alert('Este navegador não dá acesso ao sensor de movimento.'); return; }
+  let perm = 'granted';
+  try {
+    // iPhone/iPad (e Chrome recente): pede permissão num toque do usuário
+    if (typeof DeviceMotionEvent.requestPermission === 'function') perm = await DeviceMotionEvent.requestPermission();
+  } catch (e) { perm = 'erro'; }
+  stopSim();
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  device = null;
+  resetAll();
+  // a fala só é liberada depois de um toque: fala algo curto agora
+  speak('Pronto');
+  phoneOn = true; phoneGotData = false;
+  window.addEventListener('devicemotion', onMotion);
+  setStatus('Esperando o sensor do celular…', false);
+  $('btnPhone').textContent = 'Parar celular';
+  keepAwake();
+  setTimeout(() => {
+    if (phoneOn && !phoneGotData) setStatus(perm !== 'granted'
+      ? 'Permissão de movimento negada. Libere "Sensores de movimento" nas configurações do site.'
+      : 'Nenhum dado de movimento. Abra por https:// num celular.', false);
+  }, 2500);
+}
+function stopPhone() {
+  if (!phoneOn) return;
+  window.removeEventListener('devicemotion', onMotion);
+  phoneOn = false;
+  setStatus('Celular parado', false);
+  $('btnPhone').textContent = 'Usar este celular';
+}
+
+// ---------- Bluetooth ----------
+async function connect() {
+  if (!navigator.bluetooth) {
+    alert('Este navegador não tem Web Bluetooth.\n\nAndroid: use o Chrome.\niPhone/iPad: use o app "Bluefy".\nComputador: Chrome ou Edge.\n\nA página precisa abrir por https:// (ou localhost).');
+    return;
+  }
+  try {
+    stopSim(); stopPhone();
+    setStatus('Procurando…', false);
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }, { namePrefix: 'RepSensor' }], optionalServices: [SERVICE_UUID] });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    await startGatt();
+  } catch (e) {
+    setStatus(e.name === 'NotFoundError' ? 'Nenhum sensor escolhido' : 'Erro: ' + e.message, false);
+  }
+}
+
+async function startGatt() {
+  setStatus('Conectando…', false);
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(SERVICE_UUID);
+  const ch = await service.getCharacteristic(DATA_UUID);
+  ch.addEventListener('characteristicvaluechanged', (ev) => {
+    const d = ev.target.value;
+    // um pacote = 16 bytes; aceita vários concatenados se o MTU permitir
+    for (let o = 0; o + 16 <= d.byteLength; o += 16) {
+      handleSample(d.getUint32(o, true), d.getInt16(o + 4, true), d.getInt16(o + 6, true), d.getInt16(o + 8, true));
+    }
+  });
+  await ch.startNotifications();
+  setStatus('Conectado: ' + (device.name || 'sensor'), true);
+  keepAwake();
+}
+
+async function onDisconnected() {
+  setStatus('Conexão perdida — reconectando…', false);
+  for (let i = 0; i < 5 && device; i++) {
+    try { await startGatt(); return; } catch (e) { await new Promise((r) => setTimeout(r, 1500)); }
+  }
+  setStatus('Desconectado', false);
+}
+
+function setStatus(text, on) { $('status').textContent = text; $('dot').classList.toggle('on', on); }
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => (wakeLock = null)); } } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (device || simTimer || phoneOn)) keepAwake(); });
+
+// ---------- Simulação ----------
+let sim = null;
+function startSim() {
+  stopPhone();
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  device = null;
+  resetAll();
+  sim = new Simulator(Math.floor(Math.random() * 1e6) + 1);
+  simTimer = setInterval(() => {
+    const s = sim.next();
+    handleSample(s.t, s.ax, s.ay, s.az);
+    if (s.t / 1000 > sim.endT + 15) stopSim();
+  }, 20);
+  setStatus('Simulação (dados de exemplo)', true);
+  $('btnSim').textContent = 'Parar simulação';
+  keepAwake();
+}
+function stopSim() {
+  if (!simTimer) return;
+  clearInterval(simTimer); simTimer = null;
+  setStatus('Simulação parada', false);
+  $('btnSim').textContent = 'Simulação';
+}
+
+function resetAll() {
+  const opts = proc.opts;
+  proc = new RepProcessor(opts); wireProcessor();
+  samples = []; markers = []; lastSetShown = null;
+  renderTables();
+}
+
+// ---------- Tela: números ----------
+function renderTiles() {
+  const cur = proc.current;
+  const set = cur || lastSetShown;
+  $('vReps').textContent = set ? set.reps.length : 0;
+  $('vTotal').textContent = 'Total: ' + proc.totalReps + ' reps · ' + proc.sets.length + (proc.sets.length === 1 ? ' série' : ' séries');
+  $('vSet').textContent = set ? set.n : '–';
+  $('vSetState').textContent = cur ? 'em andamento' : (set ? 'encerrada' : 'aguardando movimento');
+
+  const rep = set && set.reps[set.reps.length - 1];
+  if (rep) {
+    const total = rep.down != null ? rep.up + rep.down : null;
+    $('vRepTime').textContent = total != null ? fmt(total) + ' s' : fmt(rep.up) + ' s…';
+    $('vRepPhases').textContent = 'subida ' + fmt(rep.up) + ' s · descida ' + (rep.down != null ? fmt(rep.down) + ' s' : '…');
+  } else { $('vRepTime').textContent = '–'; $('vRepPhases').textContent = 'subida – · descida –'; }
+
+  if (cur) {
+    $('vClockLabel').textContent = 'Tempo da série';
+    $('vClock').textContent = fmtClock((lastT - cur.start) / 1000);
+  } else {
+    $('vClockLabel').textContent = 'Descanso';
+    $('vClock').textContent = fmtClock(proc.restNow(lastT));
+  }
+  if (set && set.reps.length >= 2) {
+    const r = set.reps;
+    const pace = (r[r.length - 1].peakT - r[0].peakT) / 1000 / (r.length - 1);
+    $('vPace').textContent = 'ritmo: 1 rep a cada ' + fmt(pace) + ' s';
+  } else $('vPace').textContent = 'ritmo –';
+}
+
+// ---------- Tela: tabela de séries ----------
+function avg(arr) { const v = arr.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
+function renderTables() {
+  const body = $('setsBody');
+  if (!proc.sets.length) { body.innerHTML = '<tr><td colspan="6" class="empty" style="text-align:left">Nenhuma série ainda.</td></tr>'; return; }
+  body.innerHTML = proc.sets.map((s) => `<tr>
+    <td>${s.n}${s === proc.current ? ' (agora)' : ''}</td><td>${s.reps.length}</td>
+    <td>${fmtClock((s.end - s.start) / 1000)}</td>
+    <td>${fmt(avg(s.reps.map((r) => r.up)))} s</td><td>${fmt(avg(s.reps.map((r) => r.down)))} s</td>
+    <td>${s.restBefore == null ? '–' : fmtClock(s.restBefore)}</td></tr>`).join('');
+}
+
+// ---------- Gráficos ----------
+function setupCanvas(c) {
+  const dpr = window.devicePixelRatio || 1, r = c.getBoundingClientRect();
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w: r.width, h: r.height };
+}
+
+function drawLive() {
+  const { ctx, w, h } = setupCanvas($('live'));
+  ctx.clearRect(0, 0, w, h);
+  const padL = 8, padR = 8, padT = 22, padB = 18;
+  const tEnd = lastT, tStart = tEnd - WINDOW_MS;
+  let lo = -0.1, hi = 0.1;
+  for (const s of samples) if (s.t >= tStart) { lo = Math.min(lo, s.p); hi = Math.max(hi, s.p); }
+  const m = (hi - lo) * 0.1; lo -= m; hi += m;
+  const X = (t) => padL + (t - tStart) / WINDOW_MS * (w - padL - padR);
+  const Y = (p) => padT + (hi - p) / (hi - lo) * (h - padT - padB);
+
+  // grade de segundos
+  ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1; ctx.fillStyle = css('--text-secondary');
+  ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'center';
+  for (let k = 0; k <= 10; k += 2) {
+    const x = X(tEnd - k * 1000);
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, h - padB); ctx.stroke();
+    ctx.fillText(k === 0 ? 'agora' : '−' + k + ' s', Math.min(Math.max(x, 16), w - 18), h - 4);
+  }
+  ctx.strokeStyle = css('--axis');
+  ctx.beginPath(); ctx.moveTo(padL, Y(0)); ctx.lineTo(w - padR, Y(0)); ctx.stroke();
+
+  if (!samples.length) {
+    ctx.fillStyle = css('--text-secondary'); ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText('Toque em “Usar este celular” ou “Simulação”', w / 2, h / 2);
+    return;
+  }
+  // linha colorida por fase: subida (azul) / descida (laranja)
+  ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1], b = samples[i];
+    if (b.t < tStart) continue;
+    ctx.strokeStyle = b.p >= a.p ? css('--series-up') : css('--series-down');
+    ctx.beginPath(); ctx.moveTo(X(a.t), Y(a.p)); ctx.lineTo(X(b.t), Y(b.p)); ctx.stroke();
+  }
+  // marcadores de repetição
+  ctx.font = '600 12px system-ui, sans-serif';
+  for (const mk of markers) {
+    if (mk.t < tStart) continue;
+    const x = X(mk.t), y = Y(mk.p);
+    ctx.fillStyle = css('--surface-1'); ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = css('--text-primary'); ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
+    ctx.fillText(String(mk.n), x, y - 9);
+  }
+}
+
+let barRects = [];
+function drawBars() {
+  const set = proc.current || lastSetShown;
+  $('barsEmpty').style.display = set ? 'none' : 'block';
+  $('bars').style.display = set ? 'block' : 'none';
+  if (!set) return;
+  $('barsTitle').textContent = 'série ' + set.n + (set === proc.current ? ' (atual)' : '');
+  const { ctx, w, h } = setupCanvas($('bars'));
+  ctx.clearRect(0, 0, w, h);
+  const padL = 34, padR = 6, padT = 6, padB = 20;
+  const reps = set.reps;
+  const maxT = Math.max(3, ...reps.map((r) => r.up + (r.down || 0)));
+  const top = Math.ceil(maxT);
+  const Y = (v) => h - padB - v / top * (h - padT - padB);
+  ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = css('--text-secondary'); ctx.textAlign = 'right';
+  ctx.strokeStyle = css('--grid'); ctx.lineWidth = 1;
+  const step = top > 6 ? 2 : 1;
+  for (let v = 0; v <= top; v += step) {
+    ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
+    ctx.fillText(v + ' s', padL - 5, Y(v) + 4);
+  }
+  const slots = Math.max(reps.length, 10);
+  const slotW = (w - padL - padR) / slots, bw = Math.min(28, slotW * 0.6);
+  barRects = [];
+  ctx.textAlign = 'center';
+  reps.forEach((r, i) => {
+    const x = padL + slotW * i + (slotW - bw) / 2;
+    const yUp = Y(r.up), y0 = Y(0);
+    // subida na base, descida empilhada com 2px de espaço
+    roundRect(ctx, x, yUp, bw, y0 - yUp, [0, 0, 0, 0], css('--series-up'));
+    if (r.down != null) {
+      const yDown = Y(r.up + r.down);
+      roundRect(ctx, x, yDown, bw, Math.max(0, yUp - yDown - 2), [4, 4, 0, 0], css('--series-down'));
+    }
+    ctx.fillStyle = css('--text-secondary'); ctx.fillText(String(r.n), x + bw / 2, h - 5);
+    barRects.push({ x: padL + slotW * i, w: slotW, rep: r });
+  });
+}
+function roundRect(ctx, x, y, w, h, r, color) {
+  if (h <= 0) return;
+  ctx.fillStyle = color; ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+$('bars').addEventListener('pointermove', (e) => {
+  const r = $('bars').getBoundingClientRect(), x = e.clientX - r.left;
+  const hit = barRects.find((b) => x >= b.x && x < b.x + b.w);
+  const tip = $('tip');
+  if (!hit) { tip.style.display = 'none'; return; }
+  const rp = hit.rep;
+  tip.innerHTML = `<b>Repetição ${rp.n}</b><br>Subida: ${fmt(rp.up)} s<br>Descida: ${rp.down != null ? fmt(rp.down) + ' s' : 'medindo…'}`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(hit.x + hit.w / 2 + 8, r.width - 130) + 'px';
+  tip.style.top = '8px';
+});
+$('bars').addEventListener('pointerleave', () => ($('tip').style.display = 'none'));
+
+function frame() { drawLive(); drawBars(); renderTiles(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+
+// ---------- Ajustes ----------
+const SETTINGS_KEY = 'repsensor-settings';
+function applySettings() {
+  proc.opts.minAmp = +$('inAmp').value;
+  proc.opts.restTimeout = +$('inRest').value;
+  proc.opts.invert = $('inInvert').checked;
+  $('lblAmp').textContent = fmt(+$('inAmp').value, 3);
+  $('lblRest').textContent = $('inRest').value + ' s';
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ a: $('inAmp').value, r: $('inRest').value, i: $('inInvert').checked }));
+}
+try { const s = JSON.parse(localStorage.getItem(SETTINGS_KEY)); if (s) { $('inAmp').value = s.a; $('inRest').value = s.r; $('inInvert').checked = s.i; } } catch (e) {}
+['inAmp', 'inRest', 'inInvert'].forEach((id) => $(id).addEventListener('input', applySettings));
+applySettings();
+
+// ---------- Exportar ----------
+function exportCsv() {
+  const rows = [['serie', 'rep', 'subida_s', 'descida_s', 'inicio_s', 'descanso_antes_s']];
+  for (const s of proc.sets) for (const r of s.reps)
+    rows.push([s.n, r.n, r.up.toFixed(2), r.down == null ? '' : r.down.toFixed(2), (r.start / 1000).toFixed(2), r.n === 1 && s.restBefore != null ? s.restBefore.toFixed(1) : '']);
+  const blob = new Blob([rows.map((r) => r.join(';')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'treino-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.csv';
+  a.click();
+}
+
+$('btnConnect').addEventListener('click', connect);
+$('btnPhone').addEventListener('click', startPhone);
+$('btnSim').addEventListener('click', () => (simTimer ? stopSim() : startSim()));
+$('btnReset').addEventListener('click', () => { if (confirm('Zerar as séries deste treino?')) resetAll(); });
+$('btnCsv').addEventListener('click', exportCsv);
+</script>
+</body>
+</html>

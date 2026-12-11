@@ -1,0 +1,79 @@
+# RepSensor — contador de repetições para máquina de academia (protótipo)
+
+Sensor ESP32 + MPU-6050 preso na parte móvel da máquina, enviando dados por Bluetooth
+para uma página no celular/tablet que desenha o movimento, conta repetições e séries e
+mede o tempo de subida, de descida e de descanso.
+
+```
+firmware/rep_sensor/rep_sensor.ino   código do ESP32 (Arduino)
+web/index.html                       tela do celular/tablet
+web/processor.js                     filtro do sinal + contagem (usado pela tela)
+```
+
+## 1. Material
+- ESP32 DevKit (qualquer um com Bluetooth LE; o ESP32-C3 e o S3 também servem, mas confira os pinos I2C)
+- Módulo MPU-6050 (GY-521)
+- 4 fios jumper, cabo USB
+- Depois da bancada: caixinha, bateria Li-ion/LiPo 3,7 V, módulo carregador TP4056 com proteção, chave liga-desliga e um ímã de neodímio ou clipe
+
+## 2. Ligações
+
+| MPU-6050 | ESP32   |
+|----------|---------|
+| VCC      | 3V3     |
+| GND      | GND     |
+| SDA      | GPIO 21 |
+| SCL      | GPIO 22 |
+
+O pino AD0 fica solto (endereço 0x68).
+
+## 3. Gravar o ESP32
+1. Instale a Arduino IDE 2.
+2. Em *Preferências → URLs adicionais*, cole
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+   e instale o pacote **esp32** (Espressif) no Gerenciador de Placas.
+3. Abra `firmware/rep_sensor/rep_sensor.ino`, escolha a placa **ESP32 Dev Module** e a porta, e clique em Carregar.
+   Não precisa instalar nenhuma biblioteca extra.
+4. Abra o Monitor Serial (115200). Deve aparecer `MPU WHO_AM_I = 0x68` (clones podem mostrar 0x70/0x72/0x98, tudo bem)
+   e `BLE anunciando como "RepSensor"`. O LED azul pisca enquanto espera conexão e fica aceso quando conectado.
+
+## 4. Abrir a tela
+O Web Bluetooth só funciona em página **https://** (ou `localhost`):
+
+- **Mais fácil:** publique a pasta `web/` no GitHub Pages ou arraste para o Netlify Drop e abra o link no celular.
+- **No computador:** dentro de `web/`, rode `python3 -m http.server 8000` e abra `http://localhost:8000` no Chrome.
+
+Navegadores: Chrome no Android, Chrome/Edge no computador. No iPhone/iPad o Safari não tem
+Web Bluetooth — use o app gratuito **Bluefy**.
+
+Sem a placa, o botão **Simulação** gera 3 séries de exemplo para você ver tudo funcionando.
+
+## 5. Teste na bancada
+1. Conecte, deixe o sensor parado 3 s (ele aprende onde é "para baixo").
+2. Levante e abaixe o sensor com a mão, uns 20–30 cm, como se fosse a pilha de pesos.
+   Cada subida + descida deve contar 1.
+3. Pare por 8 s: a série fecha e o cronômetro de descanso começa.
+4. Se contar movimentos pequenos demais, aumente a *sensibilidade*; se deixar de contar, diminua.
+
+## 6. Na máquina
+- **Melhor lugar:** em cima da pilha de pesos (ímã na placa superior). Ela só sobe e desce, então o sinal é o mais limpo.
+- No cabo ou na pegada também funciona; se a contagem acontecer "ao contrário", marque **Inverter subida/descida**.
+- Mantenha o sensor firme: folga gera tremida no gráfico.
+- Valide: faça 3 séries contando em voz alta e compare com a tela. Exporte o CSV para guardar os dados.
+
+## Como funciona a contagem
+1. O filtro lento do acelerômetro acha a direção da gravidade, então o sensor pode ficar torto.
+2. A aceleração nessa direção, menos 1 g, é a aceleração vertical da carga.
+3. A mediana de 5 amostras remove a batida das placas; uma integração dupla "com vazamento" dá
+   velocidade e um deslocamento aproximado sem deriva.
+4. Um detector de pico e vale com histerese adaptativa conta 1 repetição por pico.
+5. Subida = tempo com velocidade positiva entre o vale e o pico; descida = tempo com velocidade negativa até o próximo vale.
+
+Nos testes com dados simulados (5 treinos, 3 séries cada) a contagem de repetições e séries bateu 100%,
+e os tempos de subida/descida tiveram erro médio de ~0,15 s. Na máquina real é isso que falta validar.
+
+## Limites conhecidos
+- O deslocamento é estimado: o gráfico mostra a forma do movimento, mas não dá centímetros confiáveis.
+- A primeira repetição de cada série costuma ter o tempo de subida um pouco menor que o real.
+- Movimentos muito lentos e uniformes (mais de ~4 s numa fase só) ficam fracos para o acelerômetro.
+- Para amplitude e velocidade exatas na versão final: encoder (ou sensor magnético AS5600) na polia.
